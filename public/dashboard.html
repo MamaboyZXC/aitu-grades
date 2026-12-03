@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AITU GRADES — Академический кабинет</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Microsoft Authentication Library (MSAL.js) for Entra ID -->
+  <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="academic-canvas flex flex-col min-h-screen">
+
+  <!-- Top Academic Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-[#E4E4E7]">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+
+      <!-- Editorial Brand -->
+      <div class="flex items-center gap-3">
+        <a href="dashboard.html" class="font-serif-editorial text-2xl sm:text-[26px] text-[#020617] leading-none no-underline">
+          AITU <span class="italic text-[#1D4ED8]">GRADES</span>
+        </a>
+        <span id="ext-status-pill" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F4F4F5] text-[#52525C] border border-[#E4E4E7]">
+          <span id="ext-status-dot" class="w-1.5 h-1.5 rounded-full bg-[#A1A1AA]"></span>
+          <span id="ext-status-text">Расширение не установлено</span>
+        </span>
+      </div>
+
+      <!-- Right Controls: CGPA, Auto-Sync Button, Student Profile, Sign Out -->
+      <div class="flex items-center gap-2.5 sm:gap-3">
+
+        <div class="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-full badge-purple text-xs font-medium">
+          <span>Общий GPA:</span>
+          <strong id="header-cgpa" class="font-mono-num">0.00</strong>
+          <span class="opacity-60">•</span>
+          <span id="header-total-credits" class="font-mono-num text-[11px]">0 ECTS</span>
+        </div>
+
+        <button id="moodle-sync-action-btn" class="btn-brand px-3.5 py-1.5 text-xs !rounded-lg !shadow-none">
+          <svg id="sync-btn-icon" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          <span id="sync-btn-label">Подключить Moodle</span>
+        </button>
+
+        <!-- Student Profile Chip -->
+        <div class="flex items-center gap-2.5 pl-2 border-l border-[#E4E4E7]">
+          <div id="user-avatar" class="w-8 h-8 rounded-full badge-brand flex items-center justify-center text-xs font-semibold overflow-hidden shrink-0">
+            AS
+          </div>
+          <div class="hidden sm:block leading-tight">
+            <div id="header-user-name" class="text-xs font-semibold text-[#020617]">AITU Student</div>
+            <div id="header-user-email" class="font-mono-num text-[11px] text-[#52525C]">student@astanait.edu.kz</div>
+          </div>
+          <button id="logout-btn" class="btn-ghost px-2.5 py-1.5 text-xs" title="Выйти из учётной записи">
+            Выйти
+          </button>
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Academic Content -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7 sm:py-9 space-y-6">
+
+    <!-- Page Intro + 1 / 2 / 3 Semester Selector -->
+    <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div>
+        <div class="text-xs font-medium text-[#52525C] uppercase tracking-wider">Astana IT University • Личный кабинет</div>
+        <h1 class="font-serif-editorial text-4xl sm:text-[42px] leading-tight text-[#020617] font-normal mt-1">
+          Расчёт итоговой <span class="italic">успеваемости</span>
+        </h1>
+      </div>
+
+      <!-- 1 / 2 / 3 Semester Switcher -->
+      <div class="inline-flex items-center p-1 rounded-xl bg-white border border-[#E4E4E7] shadow-xs self-start md:self-auto" role="tablist">
+        <button data-semester="1" class="semester-tab px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer">
+          1 семестр <span id="sem-count-1" class="ml-1 font-mono-num text-[11px] opacity-75">0</span>
+        </button>
+        <button data-semester="2" class="semester-tab px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer">
+          2 семестр <span id="sem-count-2" class="ml-1 font-mono-num text-[11px] opacity-75">0</span>
+        </button>
+        <button data-semester="3" class="semester-tab px-4 py-2 rounded-lg text-xs font-semibold transition cursor-pointer">
+          3 семестр <span id="sem-count-3" class="ml-1 font-mono-num text-[11px] opacity-75">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Sync Status Banner (auto-shows during/after Chrome extension sync) -->
+    <div id="sync-banner" class="hidden rounded-2xl px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 border">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2 h-2 rounded-full bg-current shrink-0"></span>
+        <span id="sync-banner-text"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="sync-banner-actions"></span>
+        <button id="close-sync-banner" class="font-semibold bg-transparent border-0 cursor-pointer px-1">✕</button>
+      </div>
+    </div>
+
+    <!-- Two-Column Academic Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- LEFT COLUMN: Semester Subjects & Grading Scale (4 cols) -->
+      <aside class="lg:col-span-4 space-y-5">
+
+        <!-- Courses List Card -->
+        <section class="card-elevated p-5 space-y-4">
+          <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#F4F4F5]">
+            <div>
+              <h2 id="sidebar-semester-title" class="text-sm font-semibold text-[#020617]">1 семестр — Дисциплины</h2>
+              <p class="text-[11px] text-[#52525C]">Реальные оценки с lms.astanait.edu.kz</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="open-add-course-btn" class="btn-secondary px-2.5 py-1 text-[11px]">
+                + Предмет
+              </button>
+            </div>
+          </div>
+
+          <div id="courses-list-container" class="space-y-1.5 max-h-[390px] overflow-y-auto pr-0.5">
+            <!-- Rendered dynamically -->
+          </div>
+
+          <!-- Semester GPA Footer -->
+          <div class="pt-3 border-t border-[#F4F4F5] flex items-center justify-between text-xs">
+            <div class="text-[#52525C]">
+              GPA семестра: <strong id="sidebar-semester-gpa" class="font-mono-num text-[#020617]">0.00</strong>
+              <span id="sidebar-credits" class="font-mono-num text-[11px] ml-1">(0 ECTS)</span>
+            </div>
+            <button id="clear-semester-btn" class="text-[11px] text-[#52525C] hover:text-[#020617] underline bg-transparent border-0 cursor-pointer p-0">
+              Очистить
+            </button>
+          </div>
+        </section>
+
+        <!-- Official AITU Grading Scale Reference -->
+        <section class="card-elevated p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-[#020617]">Шкала оценивания AITU</h3>
+            <span class="font-mono-num text-[11px] text-[#52525C]">ECTS</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5 text-xs">
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#DDF3CF]/60 text-[#1A4D10]"><strong class="font-mono-num">A</strong><span class="font-mono-num text-[11px]">95–100 • 4.00</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#DDF3CF]/40 text-[#1A4D10]"><strong class="font-mono-num">A-</strong><span class="font-mono-num text-[11px]">90–94 • 3.67</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#DBEAFE]/70 text-[#1D4ED8]"><strong class="font-mono-num">B+</strong><span class="font-mono-num text-[11px]">85–89 • 3.33</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#DBEAFE]/50 text-[#1D4ED8]"><strong class="font-mono-num">B</strong><span class="font-mono-num text-[11px]">80–84 • 3.00</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#DBEAFE]/35 text-[#1D4ED8]"><strong class="font-mono-num">B-</strong><span class="font-mono-num text-[11px]">75–79 • 2.67</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#EDE9FE]/70 text-[#4C1D95]"><strong class="font-mono-num">C+</strong><span class="font-mono-num text-[11px]">70–74 • 2.33</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#EDE9FE]/50 text-[#4C1D95]"><strong class="font-mono-num">C</strong><span class="font-mono-num text-[11px]">65–69 • 2.00</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#EDE9FE]/35 text-[#4C1D95]"><strong class="font-mono-num">C-</strong><span class="font-mono-num text-[11px]">60–64 • 1.67</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#F4F4F5] text-[#52525C]"><strong class="font-mono-num">D+</strong><span class="font-mono-num text-[11px]">55–59 • 1.33</span></div>
+            <div class="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#F4F4F5] text-[#52525C]"><strong class="font-mono-num">D</strong><span class="font-mono-num text-[11px]">50–54 • 1.00</span></div>
+            <div class="col-span-2 flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#F4D2FB]/60 text-[#701A75]"><strong class="font-mono-num">F (Retake)</strong><span class="font-mono-num text-[11px]">0–49 или недопуск • 0.00</span></div>
+          </div>
+        </section>
+
+      </aside>
+
+      <!-- RIGHT COLUMN: Empty State OR Active Course Simulator (8 cols) -->
+      <div class="lg:col-span-8 space-y-5">
+
+        <!-- Empty Semester Placeholder -->
+        <section id="empty-semester-card" class="hidden card-elevated p-8 sm:p-10 text-center space-y-4">
+          <div class="w-12 h-12 rounded-2xl badge-brand mx-auto flex items-center justify-center">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+            </svg>
+          </div>
+          <div>
+            <h2 id="empty-semester-heading" class="font-serif-editorial text-3xl text-[#020617] font-normal">
+              В 1 семестре пока нет предметов
+            </h2>
+            <p class="text-xs sm:text-sm text-[#52525C] max-w-md mx-auto mt-1.5">
+              Установите расширение Chrome один раз — и ваши реальные оценки с <code class="font-mono-num">lms.astanait.edu.kz</code> будут подтягиваться сюда автоматически.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            <button id="empty-open-moodle-btn" class="btn-brand px-4 py-2.5 text-xs">
+              Синхронизировать с Moodle
+            </button>
+            <button id="empty-add-course-btn" class="btn-secondary px-4 py-2.5 text-xs">
+              + Добавить вручную
+            </button>
+          </div>
+        </section>
+
+        <!-- Active Course Simulator Stack -->
+        <div id="simulator-stack" class="space-y-5">
+
+          <!-- Course Summary Card -->
+          <section class="card-elevated p-6 sm:p-7 space-y-5">
+
+            <!-- Top Course Metadata, ECTS, Semester Move & Status Pills -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="active-course-code" class="px-2.5 py-1 rounded-full text-xs font-mono-num font-semibold badge-brand">CS-201</span>
+                <label class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-mono-num font-medium badge-purple" title="Количество кредитов (ECTS) для расчёта GPA">
+                  <input type="number" id="active-course-credits-input" min="0" max="15" value="5" class="w-8 bg-transparent text-center font-mono-num font-semibold text-[#4C1D95] focus:outline-none">
+                  <span>ECTS</span>
+                </label>
+                <select id="move-course-semester-select" title="Переместить предмет в другой семестр" class="academic-input px-2 py-0.5 text-[11px] font-medium text-[#52525C] !rounded-full cursor-pointer">
+                  <option value="1">1 семестр</option>
+                  <option value="2">2 семестр</option>
+                  <option value="3">3 семестр</option>
+                </select>
+                <label class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-[#F4F4F5] text-[#52525C] border border-[#E4E4E7] cursor-pointer select-none" title="Учитывать этот предмет в расчёте GPA">
+                  <input type="checkbox" id="active-course-include-gpa" checked class="accent-[#1D4ED8]">
+                  <span>В GPA</span>
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="badge-admission" class="px-2.5 py-1 rounded-full text-xs font-medium badge-green">Допущен (82.5)</span>
+                <span id="badge-exam" class="px-2.5 py-1 rounded-full text-xs font-medium badge-green">Экзамен сдан</span>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-baseline justify-between gap-3">
+              <h2 id="active-course-name" class="font-serif-editorial text-3xl sm:text-4xl text-[#020617] font-normal leading-tight">
+                Algorithms &amp; Data Structures
+              </h2>
+              <div id="moodle-overview-pill" class="hidden px-3 py-1 rounded-full badge-green text-xs font-medium">
+                Moodle (Course total): <strong id="moodle-overview-value" class="font-mono-num">--</strong>
+              </div>
+            </div>
+
+            <!-- 4 Clean Metric Swatch Cards -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div class="card-subtle p-3.5">
+                <div class="text-[11px] font-medium text-[#52525C]">Расчёт 60 / 40</div>
+                <div class="mt-1.5 flex items-baseline gap-1">
+                  <span id="summary-total-score" class="font-mono-num text-2xl font-semibold text-[#020617]">84.7</span>
+                  <span class="font-mono-num text-xs text-[#52525C]">/100</span>
+                </div>
+              </div>
+
+              <div id="summary-grade-tile" class="rounded-[14px] p-3.5 border border-transparent badge-brand">
+                <div class="text-[11px] font-medium opacity-80">Буквенная оценка</div>
+                <div class="mt-1.5 flex items-baseline justify-between">
+                  <span id="summary-letter" class="font-serif-editorial text-3xl leading-none font-normal">B</span>
+                  <span id="summary-title" class="text-[11px] font-medium">Хорошо</span>
+                </div>
+              </div>
+
+              <div class="card-subtle p-3.5">
+                <div class="text-[11px] font-medium text-[#52525C]">GPA дисциплины</div>
+                <div class="mt-1.5 flex items-baseline gap-1">
+                  <span id="summary-gpa" class="font-mono-num text-2xl font-semibold text-[#020617]">3.00</span>
+                  <span class="font-mono-num text-xs text-[#52525C]">/4.0</span>
+                </div>
+              </div>
+
+              <div class="card-subtle p-3.5">
+                <div class="text-[11px] font-medium text-[#52525C]">Вклад 60 / 40</div>
+                <div class="mt-1.5 space-y-0.5 font-mono-num text-xs text-[#020617]">
+                  <div>РК: <strong id="breakdown-sem">49.5</strong><span class="text-[#52525C]">/60</span></div>
+                  <div>Fin: <strong id="breakdown-exam">35.2</strong><span class="text-[#52525C]">/40</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Minimal Academic Progress Bar -->
+            <div class="space-y-1.5">
+              <div class="flex justify-between text-[11px] text-[#52525C] font-mono-num">
+                <span>0%</span>
+                <span>Порог: 50%</span>
+                <span>100%</span>
+              </div>
+              <div class="h-2 w-full rounded-full bg-[#F4F4F5] overflow-hidden border border-[#E4E4E7]">
+                <div id="score-progress-bar" class="h-full rounded-full bg-[#1D4ED8] transition-all duration-200" style="width: 84.7%;"></div>
+              </div>
+            </div>
+
+          </section>
+
+          <!-- Interactive Sliders Card -->
+          <section class="card-elevated p-6 sm:p-7 space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F4F4F5]">
+              <div>
+                <h3 class="text-base font-semibold text-[#020617]">Ползунки баллов</h3>
+                <p id="sliders-subtitle" class="text-xs text-[#52525C] mt-0.5">Изменяйте баллы за рубежный контроль и экзамен для мгновенного пересчёта</p>
+              </div>
+              <span id="course-locked-pill" class="hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#F4F4F5] text-[#52525C] border border-[#E4E4E7]">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
+                <span>Оценка зафиксирована</span>
+              </span>
+            </div>
+
+            <!-- Slider 1: РК 1 -->
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-[#020617]">РК 1 (Register Midterm)</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-medium badge-brand">30%</span>
+                  <span id="rk1-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">из Moodle</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input type="number" min="0" max="100" step="0.1" id="input-rk1" value="85" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold">
+                  <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                </div>
+              </div>
+              <input type="range" min="0" max="100" id="slider-rk1" value="85" class="academic-slider">
+              <div class="flex items-center justify-between text-[11px] text-[#52525C]">
+                <span class="font-mono-num">0</span>
+                <div class="flex items-center gap-1.5">
+                  <button data-field="rk1" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50</button>
+                  <button data-field="rk1" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
+                  <button data-field="rk1" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
+                  <button data-field="rk1" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+                </div>
+                <span class="font-mono-num">100</span>
+              </div>
+            </div>
+
+            <hr class="border-[#F4F4F5]">
+
+            <!-- Slider 2: РК 2 -->
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-[#020617]">РК 2 (Register Endterm)</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-medium badge-purple">30%</span>
+                  <span id="rk2-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">из Moodle</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input type="number" min="0" max="100" step="0.1" id="input-rk2" value="80" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold">
+                  <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                </div>
+              </div>
+              <input type="range" min="0" max="100" id="slider-rk2" value="80" class="academic-slider">
+              <div class="flex items-center justify-between text-[11px] text-[#52525C]">
+                <span class="font-mono-num">0</span>
+                <div class="flex items-center gap-1.5">
+                  <button data-field="rk2" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50</button>
+                  <button data-field="rk2" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
+                  <button data-field="rk2" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
+                  <button data-field="rk2" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+                </div>
+                <span class="font-mono-num">100</span>
+              </div>
+            </div>
+
+            <hr class="border-[#F4F4F5]">
+
+            <!-- Slider 3: Final Exam -->
+            <div class="space-y-2.5 p-4 rounded-2xl bg-[#DBEAFE]/30 border border-[#DBEAFE]">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="text-sm font-semibold text-[#020617]">Финальный экзамен (Final)</span>
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-semibold bg-[#1D4ED8] text-white">40%</span>
+                  <span id="final-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">из Moodle</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <input type="number" min="0" max="100" step="0.1" id="input-final" value="88" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold !border-[#2C7FFF]">
+                  <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                </div>
+              </div>
+              <input type="range" min="0" max="100" id="slider-final" value="88" class="academic-slider">
+              <div class="flex items-center justify-between text-[11px] text-[#52525C]">
+                <span class="font-mono-num">0</span>
+                <div class="flex items-center gap-1.5">
+                  <button data-field="final" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50 (порог)</button>
+                  <button data-field="final" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
+                  <button data-field="final" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
+                  <button data-field="final" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+                </div>
+                <span class="font-mono-num">100</span>
+              </div>
+            </div>
+
+          </section>
+
+          <!-- Target Grade Calculator Card -->
+          <section class="card-elevated p-6 sm:p-7 space-y-4">
+            <div>
+              <h3 class="text-base font-semibold text-[#020617]">Целевой расчёт оценки</h3>
+              <p class="text-xs text-[#52525C] mt-0.5">Выберите желаемую букву, чтобы узнать минимальный балл на экзамене</p>
+            </div>
+
+            <div id="target-grade-buttons" class="flex flex-wrap gap-2">
+              <!-- Rendered dynamically -->
+            </div>
+
+            <div id="target-result-container">
+              <!-- Rendered dynamically -->
+            </div>
+          </section>
+
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Minimal Academic Footer -->
+  <footer class="py-5 px-4 text-center text-xs text-[#52525C] border-t border-[#E4E4E7] bg-white/60 mt-auto">
+    Astana IT University • AITU GRADES
+  </footer>
+
+  <!-- MODAL: Chrome Extension Setup & Fallback Sync -->
+  <div id="moodle-sync-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/45 backdrop-blur-xs flex">
+    <div class="card-elevated w-full max-w-xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+
+      <div class="flex items-center justify-between pb-3 border-b border-[#F4F4F5]">
+        <div>
+          <h3 class="text-base font-semibold text-[#020617]">Автосинхронизация с Moodle AITU</h3>
+          <p class="text-xs text-[#52525C] mt-0.5 font-mono-num">lms.astanait.edu.kz/grade/report/overview/index.php</p>
+        </div>
+        <button id="close-moodle-sync-modal" class="btn-ghost px-2 py-1 text-xs">✕</button>
+      </div>
+
+      <!-- Sync Method Tabs -->
+      <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F4F4F5] border border-[#E4E4E7]">
+        <button data-sync-tab="extension" class="sync-tab-btn py-2 px-2 rounded-lg text-xs font-semibold cursor-pointer transition">
+          Расширение Chrome (Авто)
+        </button>
+        <button data-sync-tab="paste" class="sync-tab-btn py-2 px-2 rounded-lg text-xs font-semibold cursor-pointer transition">
+          Вставка таблицы (Резерв)
+        </button>
+      </div>
+
+      <!-- TAB 1: Chrome Extension Auto-Sync -->
+      <div id="sync-panel-extension" class="space-y-4 text-xs">
+        <div class="rounded-xl p-3.5 badge-green leading-relaxed">
+          <strong>Ставится 1 раз за 20 секунд:</strong> после установки расширение само в фоне считывает твои оценки с <code class="font-mono-num font-semibold">lms.astanait.edu.kz</code> каждый раз, когда ты открываешь AITU GRADES — без закладок и копирования!
+        </div>
+
+        <ol class="space-y-2.5 text-[#020617] list-decimal pl-5 leading-relaxed">
+          <li>Открой в Chrome адрес <code class="font-mono-num bg-[#F4F4F5] px-1.5 py-0.5 rounded border border-[#E4E4E7]">chrome://extensions</code></li>
+          <li>Включи сверху справа тумблер <strong>«Режим разработчика» (Developer mode)</strong></li>
+          <li>Нажми <strong>«Загрузить распакованное расширение» (Load unpacked)</strong> и выбери папку <code class="font-mono-num bg-[#F4F4F5] px-1.5 py-0.5 rounded border border-[#E4E4E7]">chrome-extension</code> в папке проекта</li>
+          <li>Обнови эту страницу — оценки с <a href="https://lms.astanait.edu.kz/grade/report/overview/index.php" target="_blank" rel="noopener noreferrer" class="text-[#1D4ED8] hover:underline font-mono-num">lms.astanait.edu.kz ↗</a> подтянутся автоматически!</li>
+        </ol>
+
+        <div class="pt-2 border-t border-[#F4F4F5] flex items-center justify-between gap-2">
+          <span class="text-[#52525C]">Уже установил расширение?</span>
+          <button id="retry-ext-sync-btn" class="btn-brand px-4 py-2 text-xs !shadow-none">
+            Проверить и синхронизировать
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 2: Fallback Table Paste -->
+      <div id="sync-panel-paste" class="hidden space-y-3 text-xs">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[#52525C]">Куда загрузить предметы:</span>
+          <select id="paste-target-semester" class="academic-input px-3 py-1.5 text-xs font-medium">
+            <option value="1">1 семестр</option>
+            <option value="2">2 семестр</option>
+            <option value="3">3 семестр</option>
+          </select>
+        </div>
+
+        <p class="text-[#52525C]">
+          Откройте <a href="https://lms.astanait.edu.kz/grade/report/overview/index.php" target="_blank" rel="noopener noreferrer" class="text-[#1D4ED8] hover:underline font-mono-num">grade/report/overview/index.php ↗</a>,
+          выделите таблицу и вставьте сюда:
+        </p>
+
+        <textarea id="moodle-paste-textarea" rows="6" placeholder="Algorithms and Data Structures	88.50&#10;Database Management Systems	91.00&#10;Linear Algebra	74.25" class="academic-input w-full p-3 text-xs font-mono-num"></textarea>
+
+        <div class="flex justify-end">
+          <button id="execute-moodle-paste-btn" class="btn-brand px-4 py-2 text-xs !shadow-none">
+            Распознать и добавить
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- MODAL: Add Course -->
+  <div id="add-course-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/40 backdrop-blur-xs flex">
+    <div class="card-elevated w-full max-w-md p-6 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b border-[#F4F4F5]">
+        <h3 class="text-base font-semibold text-[#020617]">Добавить дисциплину</h3>
+        <button id="close-add-course-modal" class="btn-ghost px-2 py-1 text-xs">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-[#52525C] mb-1">Семестр</label>
+          <select id="new-course-semester" class="academic-input w-full px-3 py-2 text-sm">
+            <option value="1">1 семестр</option>
+            <option value="2">2 семестр</option>
+            <option value="3">3 семестр</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-[#52525C] mb-1">Название предмета</label>
+          <input type="text" id="new-course-name" placeholder="Например: Computer Networks" class="academic-input w-full px-3 py-2 text-sm">
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-[#52525C] mb-1">Код предмета</label>
+            <input type="text" id="new-course-code" placeholder="CS-205" class="academic-input w-full px-3 py-2 text-sm font-mono-num">
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-[#52525C] mb-1">Кредиты (ECTS)</label>
+            <input type="number" id="new-course-credits" value="5" min="1" max="15" class="academic-input w-full px-3 py-2 text-sm font-mono-num">
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="save-new-course-btn" class="btn-brand px-4 py-2 text-xs !shadow-none">Добавить</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="auth-config.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

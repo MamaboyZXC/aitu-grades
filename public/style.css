@@ -1,0 +1,314 @@
+/* ==========================================================================
+   AITU Academic Portal — Clean Editorial Design System
+   Color Tokens:
+   - fg-primary:      #020617
+   - fg-secondary:    #52525C
+   - bg-base:         #F4F4F5
+   - bg-elevated:     #FFFFFF
+   - border-strong:   #E4E4E7
+   - border-subtle:   #F4F4F5
+   - brand-strong:    #1D4ED8
+   - brand-base:      #2C7FFF
+   - brand-subtle:    #DBEAFE
+   - highlight-pink:  #F4D2FB
+   - highlight-green: #DDF3CF
+   - highlight-purple:#EDE9FE
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+
+:root {
+  --fg-primary: #020617;
+  --fg-secondary: #52525C;
+  --bg-base: #F4F4F5;
+  --bg-elevated: #FFFFFF;
+  --border-strong: #E4E4E7;
+  --border-subtle: #F4F4F5;
+
+  --brand-strong: #1D4ED8;
+  --brand-base: #2C7FFF;
+  --brand-subtle: #DBEAFE;
+
+  --highlight-pink: #F4D2FB;
+  --highlight-pink-ink: #701A75;
+  --highlight-green: #DDF3CF;
+  --highlight-green-ink: #1A4D10;
+  --highlight-purple: #EDE9FE;
+  --highlight-purple-ink: #4C1D95;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background-color: var(--bg-base);
+  color: var(--fg-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Subtle academic editorial architectural grid backdrop */
+body.academic-canvas {
+  background-color: var(--bg-base);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.85) 0%, rgba(244, 244, 245, 0) 65%),
+    linear-gradient(rgba(2, 6, 23, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(2, 6, 23, 0.025) 1px, transparent 1px);
+  background-size: 100% 100%, 48px 48px, 48px 48px;
+}
+
+/* Typography helpers */
+.font-serif-editorial {
+  font-family: 'Instrument Serif', Georgia, "Times New Roman", serif;
+  letter-spacing: -0.02em;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Elevated Academic Cards */
+.card-elevated {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgba(2, 6, 23, 0.03),
+    0 6px 20px rgba(2, 6, 23, 0.035);
+}
+
+.card-subtle {
+  background: var(--bg-base);
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+}
+
+/* Pill badges matching the reference palette */
+.pill-neutral {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: #E4E4E7;
+  color: var(--fg-primary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.badge-brand {
+  background: var(--brand-subtle);
+  color: var(--brand-strong);
+}
+
+.badge-green {
+  background: var(--highlight-green);
+  color: var(--highlight-green-ink);
+}
+
+.badge-pink {
+  background: var(--highlight-pink);
+  color: var(--highlight-pink-ink);
+}
+
+.badge-purple {
+  background: var(--highlight-purple);
+  color: var(--highlight-purple-ink);
+}
+
+/* Primary & Secondary Academic Buttons */
+.btn-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--brand-strong);
+  color: #FFFFFF;
+  font-weight: 600;
+  border: 1px solid var(--brand-strong);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
+}
+
+.btn-brand:hover {
+  background: var(--brand-base);
+  border-color: var(--brand-base);
+  box-shadow: 0 6px 16px rgba(44, 127, 255, 0.28);
+}
+
+.btn-brand:active {
+  transform: scale(0.99);
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--bg-elevated);
+  color: var(--fg-primary);
+  font-weight: 500;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-secondary:hover {
+  background: var(--bg-base);
+  border-color: #D4D4D8;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: transparent;
+  color: var(--fg-secondary);
+  font-weight: 500;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.btn-ghost:hover {
+  background: var(--bg-base);
+  color: var(--fg-primary);
+}
+
+/* Inputs */
+.academic-input {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--fg-primary);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.academic-input:focus {
+  outline: none;
+  border-color: var(--brand-base);
+  box-shadow: 0 0 0 3px var(--brand-subtle);
+}
+
+/* Clean Academic Range Sliders */
+input[type="range"].academic-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  outline: none;
+}
+
+input[type="range"].academic-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 2.5px solid var(--brand-strong);
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.14);
+  cursor: grab;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="range"].academic-slider:hover::-webkit-slider-thumb {
+  border-color: var(--brand-base);
+  box-shadow: 0 0 0 4px var(--brand-subtle);
+}
+
+input[type="range"].academic-slider:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.1);
+}
+
+input[type="range"].academic-slider:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+input[type="range"].academic-slider:disabled::-webkit-slider-thumb {
+  cursor: not-allowed;
+  border-color: #71717A;
+  background: #F4F4F5;
+  box-shadow: none;
+}
+
+input[type="range"].academic-slider:disabled::-moz-range-thumb {
+  cursor: not-allowed;
+  border-color: #71717A;
+  background: #F4F4F5;
+  box-shadow: none;
+}
+
+.academic-input:disabled {
+  background: #F4F4F5;
+  color: #52525C;
+  cursor: not-allowed;
+}
+
+input[type="range"].academic-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 2.5px solid var(--brand-strong);
+  box-shadow: 0 2px 6px rgba(2, 6, 23, 0.14);
+  cursor: grab;
+}
+
+/* Course Sidebar Item */
+.course-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.course-item:hover {
+  background: var(--bg-base);
+}
+
+.course-item.active {
+  background: var(--brand-subtle);
+  border-color: rgba(44, 127, 255, 0.28);
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #D4D4D8;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #A1A1AA;
+}

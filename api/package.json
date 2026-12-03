@@ -1,0 +1,5 @@
+{
+  "name": "aitu-grades-api",
+  "version": "1.0.0",
+  "description": "Azure Static Web Apps API for syncing AITU Moodle grades"
+}

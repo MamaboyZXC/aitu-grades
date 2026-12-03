@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "AITU Grades — Moodle Auto-Sync",
+  "version": "1.1.0",
+  "description": "Автоматически подтягивает реальные предметы и оценки с lms.astanait.edu.kz в AITU GRADES без ошибок 403.",
+  "permissions": [
+    "tabs",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://lms.astanait.edu.kz/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost:8000/*",
+        "http://127.0.0.1:8000/*",
+        "https://*.azurestaticapps.net/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://lms.astanait.edu.kz/*"
+      ],
+      "js": ["moodle-reader.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_title": "AITU Grades Auto-Sync",
+    "default_popup": "popup.html"
+  }
+}
