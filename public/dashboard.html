@@ -7,6 +7,9 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Microsoft Authentication Library (MSAL.js) for Entra ID -->
   <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
+  <!-- Local client-side PDF & DOCX readers (zero API keys) -->
+  <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="academic-canvas flex flex-col min-h-screen">
@@ -87,7 +90,7 @@
       </div>
     </div>
 
-    <!-- Sync Status Banner (auto-shows during/after Chrome extension sync) -->
+    <!-- Sync Status Banner -->
     <div id="sync-banner" class="hidden rounded-2xl px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-3 border">
       <div class="flex items-center gap-2.5">
         <span class="w-2 h-2 rounded-full bg-current shrink-0"></span>
@@ -110,7 +113,7 @@
           <div class="flex items-center justify-between gap-2 pb-3 border-b border-[#F4F4F5]">
             <div>
               <h2 id="sidebar-semester-title" class="text-sm font-semibold text-[#020617]">1 семестр — Дисциплины</h2>
-              <p class="text-[11px] text-[#52525C]">Реальные оценки с lms.astanait.edu.kz</p>
+              <p class="text-[11px] text-[#52525C]">Реальные оценки и силлабусы</p>
             </div>
             <div class="flex items-center gap-1.5">
               <button id="open-add-course-btn" class="btn-secondary px-2.5 py-1 text-[11px]">
@@ -173,7 +176,7 @@
               В 1 семестре пока нет предметов
             </h2>
             <p class="text-xs sm:text-sm text-[#52525C] max-w-md mx-auto mt-1.5">
-              Установите расширение Chrome один раз — и ваши реальные оценки с <code class="font-mono-num">lms.astanait.edu.kz</code> будут подтягиваться сюда автоматически.
+              Подтяните реальные предметы с <code class="font-mono-num">lms.astanait.edu.kz</code> или добавьте дисциплину и загрузите её силлабус.
             </p>
           </div>
           <div class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
@@ -181,7 +184,7 @@
               Синхронизировать с Moodle
             </button>
             <button id="empty-add-course-btn" class="btn-secondary px-4 py-2.5 text-xs">
-              + Добавить вручную
+              + Добавить предмет
             </button>
           </div>
         </section>
@@ -211,7 +214,7 @@
                 </label>
               </div>
               <div class="flex flex-wrap items-center gap-2">
-                <span id="badge-admission" class="px-2.5 py-1 rounded-full text-xs font-medium badge-green">Допущен (82.5)</span>
+                <span id="badge-admission" class="px-2.5 py-1 rounded-full text-xs font-medium badge-green">Допущен</span>
                 <span id="badge-exam" class="px-2.5 py-1 rounded-full text-xs font-medium badge-green">Экзамен сдан</span>
               </div>
             </div>
@@ -228,7 +231,7 @@
             <!-- 4 Clean Metric Swatch Cards -->
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div class="card-subtle p-3.5">
-                <div class="text-[11px] font-medium text-[#52525C]">Расчёт 60 / 40</div>
+                <div id="summary-score-label" class="text-[11px] font-medium text-[#52525C]">Итоговый балл</div>
                 <div class="mt-1.5 flex items-baseline gap-1">
                   <span id="summary-total-score" class="font-mono-num text-2xl font-semibold text-[#020617]">84.7</span>
                   <span class="font-mono-num text-xs text-[#52525C]">/100</span>
@@ -252,10 +255,10 @@
               </div>
 
               <div class="card-subtle p-3.5">
-                <div class="text-[11px] font-medium text-[#52525C]">Вклад 60 / 40</div>
+                <div id="breakdown-card-label" class="text-[11px] font-medium text-[#52525C]">Вклад 60 / 40</div>
                 <div class="mt-1.5 space-y-0.5 font-mono-num text-xs text-[#020617]">
-                  <div>РК: <strong id="breakdown-sem">49.5</strong><span class="text-[#52525C]">/60</span></div>
-                  <div>Fin: <strong id="breakdown-exam">35.2</strong><span class="text-[#52525C]">/40</span></div>
+                  <div>РК: <strong id="breakdown-sem">49.5</strong><span class="text-[#52525C]" id="breakdown-sem-max">/60</span></div>
+                  <div>Fin: <strong id="breakdown-exam">35.2</strong><span class="text-[#52525C]" id="breakdown-exam-max">/40</span></div>
                 </div>
               </div>
             </div>
@@ -274,99 +277,156 @@
 
           </section>
 
-          <!-- Interactive Sliders Card -->
-          <section class="card-elevated p-6 sm:p-7 space-y-6">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F4F4F5]">
+          <!-- Interactive Sliders Card (Supports Flexible Per-Assignment & Simple 60/40 Modes) -->
+          <section class="card-elevated p-6 sm:p-7 space-y-5">
+
+            <!-- Header + Mode Switcher + Syllabus Upload -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#F4F4F5]">
               <div>
-                <h3 class="text-base font-semibold text-[#020617]">Ползунки баллов</h3>
-                <p id="sliders-subtitle" class="text-xs text-[#52525C] mt-0.5">Изменяйте баллы за рубежный контроль и экзамен для мгновенного пересчёта</p>
+                <h3 class="text-base font-semibold text-[#020617]">Оценивание и ползунки</h3>
+                <p id="sliders-subtitle" class="text-xs text-[#52525C] mt-0.5">Загрузите силлабус или двигайте ползунки под каждое задание</p>
               </div>
-              <span id="course-locked-pill" class="hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[#F4F4F5] text-[#52525C] border border-[#E4E4E7]">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                <span>Оценка зафиксирована</span>
-              </span>
-            </div>
 
-            <!-- Slider 1: РК 1 -->
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-[#020617]">РК 1 (Register Midterm)</span>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-medium badge-brand">30%</span>
-                  <span id="rk1-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">из Moodle</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <!-- Mode Switcher -->
+                <div class="inline-flex p-0.5 rounded-lg bg-[#F4F4F5] border border-[#E4E4E7]">
+                  <button id="mode-items-btn" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer">
+                    По заданиям
+                  </button>
+                  <button id="mode-simple-btn" class="px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer">
+                    60 / 40
+                  </button>
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <input type="number" min="0" max="100" step="0.1" id="input-rk1" value="85" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold">
-                  <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
-                </div>
-              </div>
-              <input type="range" min="0" max="100" id="slider-rk1" value="85" class="academic-slider">
-              <div class="flex items-center justify-between text-[11px] text-[#52525C]">
-                <span class="font-mono-num">0</span>
-                <div class="flex items-center gap-1.5">
-                  <button data-field="rk1" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50</button>
-                  <button data-field="rk1" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
-                  <button data-field="rk1" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
-                  <button data-field="rk1" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
-                </div>
-                <span class="font-mono-num">100</span>
+
+                <!-- Upload Syllabus Button -->
+                <button id="open-syllabus-modal-btn" class="btn-secondary px-3 py-1.5 text-xs">
+                  <svg class="w-3.5 h-3.5 text-[#1D4ED8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                  </svg>
+                  <span>Силлабус</span>
+                </button>
+
+                <span id="course-locked-pill" class="hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#F4F4F5] text-[#52525C] border border-[#E4E4E7]">
+                  🔒 Зафиксировано
+                </span>
               </div>
             </div>
 
-            <hr class="border-[#F4F4F5]">
+            <!-- MODE A: FLEXIBLE PER-ASSIGNMENT / SYLLABUS SLIDERS -->
+            <div id="items-mode-container" class="space-y-4">
 
-            <!-- Slider 2: РК 2 -->
-            <div class="space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
+              <!-- Toolbar for Items Mode -->
+              <div id="items-toolbar" class="flex flex-wrap items-center justify-between gap-2 pb-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span id="items-weight-sum-pill" class="px-2.5 py-1 rounded-full text-[11px] font-mono-num font-semibold badge-green">
+                    Сумма весов: 100%
+                  </span>
+                  <button id="normalize-weights-btn" class="hidden btn-secondary px-2.5 py-1 text-[11px]">
+                    Нормализовать к 100%
+                  </button>
+                </div>
                 <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-[#020617]">РК 2 (Register Endterm)</span>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-medium badge-purple">30%</span>
-                  <span id="rk2-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">из Moodle</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <input type="number" min="0" max="100" step="0.1" id="input-rk2" value="80" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold">
-                  <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                  <button id="toggle-edit-weights-btn" class="btn-secondary px-2.5 py-1 text-[11px]">
+                    Настроить веса
+                  </button>
+                  <button id="add-item-inline-btn" class="btn-brand px-3 py-1 text-[11px] !rounded-lg !shadow-none">
+                    + Задание
+                  </button>
                 </div>
               </div>
-              <input type="range" min="0" max="100" id="slider-rk2" value="80" class="academic-slider">
-              <div class="flex items-center justify-between text-[11px] text-[#52525C]">
-                <span class="font-mono-num">0</span>
-                <div class="flex items-center gap-1.5">
-                  <button data-field="rk2" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50</button>
-                  <button data-field="rk2" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
-                  <button data-field="rk2" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
-                  <button data-field="rk2" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
-                </div>
-                <span class="font-mono-num">100</span>
+
+              <!-- Dynamic List of Sliders (Rendered by dashboard.js) -->
+              <div id="dynamic-items-list" class="space-y-4">
+                <!-- Rendered dynamically -->
               </div>
+
             </div>
 
-            <hr class="border-[#F4F4F5]">
+            <!-- MODE B: CLASSIC SIMPLE 60 / 40 SLIDERS -->
+            <div id="simple-mode-container" class="hidden space-y-6">
 
-            <!-- Slider 3: Final Exam -->
-            <div class="space-y-2.5 p-4 rounded-2xl bg-[#DBEAFE]/30 border border-[#DBEAFE]">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-semibold text-[#020617]">Финальный экзамен (Final)</span>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-semibold bg-[#1D4ED8] text-white">40%</span>
-                  <span id="final-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">из Moodle</span>
+              <!-- Slider 1: РК 1 -->
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-[#020617]">РК 1 (Register Midterm)</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-medium badge-brand">30%</span>
+                    <span id="rk1-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">🔒 Зафиксировано</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <input type="number" min="0" max="100" step="0.1" id="input-rk1" value="85" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold">
+                    <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                  </div>
                 </div>
-                <div class="flex items-center gap-1.5">
-                  <input type="number" min="0" max="100" step="0.1" id="input-final" value="88" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold !border-[#2C7FFF]">
-                  <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                <input type="range" min="0" max="100" id="slider-rk1" value="85" class="academic-slider">
+                <div class="flex items-center justify-between text-[11px] text-[#52525C]">
+                  <span class="font-mono-num">0</span>
+                  <div class="flex items-center gap-1.5">
+                    <button data-field="rk1" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50</button>
+                    <button data-field="rk1" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
+                    <button data-field="rk1" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
+                    <button data-field="rk1" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+                  </div>
+                  <span class="font-mono-num">100</span>
                 </div>
               </div>
-              <input type="range" min="0" max="100" id="slider-final" value="88" class="academic-slider">
-              <div class="flex items-center justify-between text-[11px] text-[#52525C]">
-                <span class="font-mono-num">0</span>
-                <div class="flex items-center gap-1.5">
-                  <button data-field="final" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50 (порог)</button>
-                  <button data-field="final" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
-                  <button data-field="final" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
-                  <button data-field="final" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+
+              <hr class="border-[#F4F4F5]">
+
+              <!-- Slider 2: РК 2 -->
+              <div class="space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-[#020617]">РК 2 (Register Endterm)</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-medium badge-purple">30%</span>
+                    <span id="rk2-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">🔒 Зафиксировано</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <input type="number" min="0" max="100" step="0.1" id="input-rk2" value="80" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold">
+                    <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                  </div>
                 </div>
-                <span class="font-mono-num">100</span>
+                <input type="range" min="0" max="100" id="slider-rk2" value="80" class="academic-slider">
+                <div class="flex items-center justify-between text-[11px] text-[#52525C]">
+                  <span class="font-mono-num">0</span>
+                  <div class="flex items-center gap-1.5">
+                    <button data-field="rk2" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50</button>
+                    <button data-field="rk2" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
+                    <button data-field="rk2" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
+                    <button data-field="rk2" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+                  </div>
+                  <span class="font-mono-num">100</span>
+                </div>
               </div>
+
+              <hr class="border-[#F4F4F5]">
+
+              <!-- Slider 3: Final Exam -->
+              <div class="space-y-2.5 p-4 rounded-2xl bg-[#DBEAFE]/30 border border-[#DBEAFE]">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-sm font-semibold text-[#020617]">Финальный экзамен (Final)</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-semibold bg-[#1D4ED8] text-white">40%</span>
+                    <span id="final-source-tag" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium badge-green">🔒 Зафиксировано</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <input type="number" min="0" max="100" step="0.1" id="input-final" value="88" class="academic-input w-16 px-2 py-1 text-center font-mono-num text-sm font-semibold !border-[#2C7FFF]">
+                    <span class="text-xs text-[#52525C] font-mono-num">/ 100</span>
+                  </div>
+                </div>
+                <input type="range" min="0" max="100" id="slider-final" value="88" class="academic-slider">
+                <div class="flex items-center justify-between text-[11px] text-[#52525C]">
+                  <span class="font-mono-num">0</span>
+                  <div class="flex items-center gap-1.5">
+                    <button data-field="final" data-quick-score="50" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">50 (порог)</button>
+                    <button data-field="final" data-quick-score="75" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">75</button>
+                    <button data-field="final" data-quick-score="90" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">90</button>
+                    <button data-field="final" data-quick-score="100" class="btn-secondary px-2 py-0.5 text-[11px] font-mono-num">100</button>
+                  </div>
+                  <span class="font-mono-num">100</span>
+                </div>
+              </div>
+
             </div>
 
           </section>
@@ -375,7 +435,7 @@
           <section class="card-elevated p-6 sm:p-7 space-y-4">
             <div>
               <h3 class="text-base font-semibold text-[#020617]">Целевой расчёт оценки</h3>
-              <p class="text-xs text-[#52525C] mt-0.5">Выберите желаемую букву, чтобы узнать минимальный балл на экзамене</p>
+              <p id="target-subtitle" class="text-xs text-[#52525C] mt-0.5">Выберите желаемую букву, чтобы узнать минимальный балл на оставшихся заданиях / экзамене</p>
             </div>
 
             <div id="target-grade-buttons" class="flex flex-wrap gap-2">
@@ -398,6 +458,76 @@
   <footer class="py-5 px-4 text-center text-xs text-[#52525C] border-t border-[#E4E4E7] bg-white/60 mt-auto">
     Astana IT University • AITU GRADES
   </footer>
+
+  <!-- MODAL: Syllabus Parser (PDF / DOCX / Text / Presets) -->
+  <div id="syllabus-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/45 backdrop-blur-xs flex">
+    <div class="card-elevated w-full max-w-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+
+      <div class="flex items-center justify-between pb-3 border-b border-[#F4F4F5]">
+        <div>
+          <h3 class="text-base font-semibold text-[#020617]">Авторазбор силлабуса</h3>
+          <p class="text-xs text-[#52525C] mt-0.5">Загрузите PDF / Word (.docx) или вставьте таблицу оценивания — ползунки создадутся автоматически</p>
+        </div>
+        <button id="close-syllabus-modal" class="btn-ghost px-2 py-1 text-xs">✕</button>
+      </div>
+
+      <!-- File Dropzone -->
+      <label id="syllabus-dropzone" class="flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-[#E4E4E7] hover:border-[#2C7FFF] bg-[#F4F4F5]/60 cursor-pointer transition text-center space-y-1.5">
+        <svg class="w-7 h-7 text-[#1D4ED8]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
+        </svg>
+        <div class="text-xs font-semibold text-[#020617]">Нажмите или перетащите силлабус (.pdf, .docx, .txt)</div>
+        <div id="syllabus-file-status" class="text-[11px] text-[#52525C]">Обрабатывается локально в браузере, без API-ключей</div>
+        <input type="file" id="syllabus-file-input" accept=".pdf,.docx,.txt,.csv,.md" class="hidden">
+      </label>
+
+      <!-- Quick Presets -->
+      <div class="space-y-1.5">
+        <div class="text-[11px] font-medium text-[#52525C]">Или выберите готовый шаблон AITU:</div>
+        <div class="flex flex-wrap gap-1.5">
+          <button data-syllabus-preset="it_practice" class="btn-secondary px-2.5 py-1 text-[11px]">IT (Лабы + Проект + Final)</button>
+          <button data-syllabus-preset="math_theory" class="btn-secondary px-2.5 py-1 text-[11px]">Математика (Квизы + ДЗ + РК)</button>
+          <button data-syllabus-preset="language_soft" class="btn-secondary px-2.5 py-1 text-[11px]">Английский / Эссе</button>
+        </div>
+      </div>
+
+      <!-- Raw Text / Paste Grading Table -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label class="text-xs font-medium text-[#52525C]">Текст из силлабуса (или вставьте вручную):</label>
+          <button id="parse-syllabus-text-btn" class="btn-brand px-3 py-1 text-[11px] !rounded-lg !shadow-none">
+            Разобрать текст
+          </button>
+        </div>
+        <textarea id="syllabus-raw-textarea" rows="4" placeholder="Пример:&#10;5 assignments (4% each)&#10;Midterm Exam — 10%&#10;Endterm Project — 30% (max 30)&#10;Final Exam — 40%" class="academic-input w-full p-3 text-xs font-mono-num"></textarea>
+      </div>
+
+      <!-- Parsed Items Preview Table -->
+      <div id="syllabus-preview-section" class="hidden space-y-3 pt-2 border-t border-[#F4F4F5]">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-[#020617]">Найденные элементы оценивания</span>
+            <span id="syllabus-preview-sum" class="px-2 py-0.5 rounded-full text-[11px] font-mono-num font-semibold badge-green">100%</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="syllabus-normalize-btn" class="btn-secondary px-2.5 py-1 text-[11px]">Нормализовать к 100%</button>
+            <button id="syllabus-add-row-btn" class="btn-secondary px-2.5 py-1 text-[11px]">+ Строка</button>
+          </div>
+        </div>
+
+        <div id="syllabus-preview-list" class="space-y-2 max-h-[240px] overflow-y-auto pr-1">
+          <!-- Rendered dynamically -->
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button id="apply-syllabus-btn" class="btn-brand px-5 py-2.5 text-xs">
+            Создать ползунки для предмета
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </div>
 
   <!-- MODAL: Chrome Extension Setup & Fallback Sync -->
   <div id="moodle-sync-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/45 backdrop-blur-xs flex">
@@ -424,13 +554,13 @@
       <!-- TAB 1: Chrome Extension Auto-Sync -->
       <div id="sync-panel-extension" class="space-y-4 text-xs">
         <div class="rounded-xl p-3.5 badge-green leading-relaxed">
-          <strong>Ставится 1 раз за 20 секунд:</strong> после установки расширение само в фоне считывает твои оценки с <code class="font-mono-num font-semibold">lms.astanait.edu.kz</code> каждый раз, когда ты открываешь AITU GRADES — без закладок и копирования!
+          <strong>Ставится 1 раз за 20 секунд:</strong> после установки расширение само считывает предметы, все задания, их веса и оценки с <code class="font-mono-num font-semibold">lms.astanait.edu.kz</code>!
         </div>
 
         <ol class="space-y-2.5 text-[#020617] list-decimal pl-5 leading-relaxed">
           <li>Открой в Chrome адрес <code class="font-mono-num bg-[#F4F4F5] px-1.5 py-0.5 rounded border border-[#E4E4E7]">chrome://extensions</code></li>
-          <li>Включи сверху справа тумблер <strong>«Режим разработчика» (Developer mode)</strong></li>
-          <li>Нажми <strong>«Загрузить распакованное расширение» (Load unpacked)</strong> и выбери папку <code class="font-mono-num bg-[#F4F4F5] px-1.5 py-0.5 rounded border border-[#E4E4E7]">chrome-extension</code> в папке проекта</li>
+          <li>Включи справа сверху тумблер <strong>«Режим разработчика» (Developer mode)</strong></li>
+          <li>Нажми <strong>«Загрузить распакованное расширение» (Load unpacked)</strong> и выбери папку <code class="font-mono-num bg-[#F4F4F5] px-1.5 py-0.5 rounded border border-[#E4E4E7]">chrome-extension</code></li>
           <li>Обнови эту страницу — оценки с <a href="https://lms.astanait.edu.kz/grade/report/overview/index.php" target="_blank" rel="noopener noreferrer" class="text-[#1D4ED8] hover:underline font-mono-num">lms.astanait.edu.kz ↗</a> подтянутся автоматически!</li>
         </ol>
 
@@ -508,6 +638,7 @@
   </div>
 
   <script src="auth-config.js"></script>
+  <script src="syllabus-parser.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>

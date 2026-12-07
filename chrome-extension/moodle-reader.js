@@ -114,11 +114,16 @@
     let rk2 = { val: null, prio: 0 };
     let finalExam = { val: null, prio: 0 };
 
+    // Extract individual gradable items with weights, max scores, and locked status
+    const rawItems = [];
+    let currentCategory = "general";
+
     for (const tr of rows) {
       const nameCell = tr.querySelector("th.column-itemname, td.column-itemname, th");
       if (!nameCell) continue;
 
-      const label = nameCell.textContent.replace(/\s+/g, " ").trim().toLowerCase();
+      const rawLabel = nameCell.textContent.replace(/\s+/g, " ").trim();
+      const label = rawLabel.toLowerCase();
       if (!label) continue;
 
       const isCourseTotalRow =
@@ -126,52 +131,150 @@
         Boolean(tr.querySelector(".courseitem")) ||
         /course total|итоговая оценка за курс|итого за курс|жалпы баға/.test(label);
 
-      const isCategoryRow =
+      const isCategoryTotalRow =
         tr.classList.contains("baggt") ||
-        tr.classList.contains("category") ||
         Boolean(tr.querySelector(".categoryitem")) ||
         /\btotal\b|итого/.test(label);
 
-      const val = extractRowGradePercent(tr);
-      if (val === null) continue;
+      const isCategoryHeader =
+        tr.classList.contains("category") ||
+        (!tr.querySelector("td.column-grade") && !isCourseTotalRow);
 
-      if (isCourseTotalRow) {
-        courseTotal = val;
+      // Track current category section as we walk down Moodle's grade tree
+      if (isCategoryHeader) {
+        if (/register\s*midterm|midterm|рк\s*1|rk\s*1/.test(label)) currentCategory = "rk1";
+        else if (/register\s*endterm|endterm|рк\s*2|rk\s*2/.test(label)) currentCategory = "rk2";
+        else if (/register\s*final|final\s*exam|\bfinal\b|экзамен/.test(label)) currentCategory = "final";
         continue;
       }
 
-      if (/register\s*midterm/.test(label)) {
-        const p = isCategoryRow ? 4 : 3;
-        if (p >= rk1.prio) rk1 = { val, prio: p };
-      } else if (/(?:^|\b)(?:midterm|рк\s*1|rk\s*1|1st\s*attestation|attestation\s*1)(?:\b|$)/.test(label)) {
-        const p = isCategoryRow ? 2 : 1;
-        if (p > rk1.prio) rk1 = { val, prio: p };
+      const val = extractRowGradePercent(tr);
+
+      if (isCourseTotalRow) {
+        if (val !== null) courseTotal = val;
+        continue;
       }
 
-      if (/register\s*endterm/.test(label)) {
-        const p = isCategoryRow ? 4 : 3;
-        if (p >= rk2.prio) rk2 = { val, prio: p };
-      } else if (/(?:^|\b)(?:endterm|рк\s*2|rk\s*2|2nd\s*attestation|attestation\s*2)(?:\b|$)/.test(label)) {
-        const p = isCategoryRow ? 2 : 1;
-        if (p > rk2.prio) rk2 = { val, prio: p };
+      if (val !== null) {
+        if (/register\s*midterm/.test(label)) {
+          const p = isCategoryTotalRow ? 4 : 3;
+          if (p >= rk1.prio) rk1 = { val, prio: p };
+        } else if (/(?:^|\b)(?:midterm|рк\s*1|rk\s*1|1st\s*attestation|attestation\s*1)(?:\b|$)/.test(label)) {
+          const p = isCategoryTotalRow ? 2 : 1;
+          if (p > rk1.prio) rk1 = { val, prio: p };
+        }
+
+        if (/register\s*endterm/.test(label)) {
+          const p = isCategoryTotalRow ? 4 : 3;
+          if (p >= rk2.prio) rk2 = { val, prio: p };
+        } else if (/(?:^|\b)(?:endterm|рк\s*2|rk\s*2|2nd\s*attestation|attestation\s*2)(?:\b|$)/.test(label)) {
+          const p = isCategoryTotalRow ? 2 : 1;
+          if (p > rk2.prio) rk2 = { val, prio: p };
+        }
+
+        if (/register\s*final|final\s*exam/.test(label)) {
+          const p = isCategoryTotalRow ? 4 : 3;
+          if (p >= finalExam.prio) finalExam = { val, prio: p };
+        } else if (/(?:^|\b)(?:final|экзамен|итоговый\s*контроль)(?:\b|$)/.test(label)) {
+          const p = isCategoryTotalRow ? 2 : 1;
+          if (p > finalExam.prio) finalExam = { val, prio: p };
+        }
       }
 
-      if (/register\s*final|final\s*exam/.test(label)) {
-        const p = isCategoryRow ? 4 : 3;
-        if (p >= finalExam.prio) finalExam = { val, prio: p };
-      } else if (/(?:^|\b)(?:final|экзамен|итоговый\s*контроль)(?:\b|$)/.test(label)) {
-        const p = isCategoryRow ? 2 : 1;
-        if (p > finalExam.prio) finalExam = { val, prio: p };
+      // Collect individual leaf gradable assignments/quizzes/exams (skip category totals)
+      if (!isCategoryTotalRow) {
+        const gradeCell = tr.querySelector("td.column-grade");
+        const rangeCell = tr.querySelector("td.column-range");
+        const weightCell = tr.querySelector("td.column-weight");
+        const contribCell = tr.querySelector("td.column-contributiontocoursetotal");
+
+        const rawGrade = gradeCell ? parseMoodleNumber(gradeCell.textContent) : null;
+        const maxScore = rangeCell ? parseRangeMax(rangeCell.textContent) || 100 : 100;
+        const weightPct = weightCell ? parseMoodleNumber(weightCell.textContent) : null;
+        const contribPct = contribCell ? parseMoodleNumber(contribCell.textContent) : null;
+
+        // Clean Moodle item title (strip redundant "Assignment" icon labels)
+        const cleanName = rawLabel
+          .replace(/^(assignment|quiz|forum|external tool|attendance)\s+/i, "")
+          .trim() || rawLabel;
+
+        // Infer item category
+        let itemCat = currentCategory;
+        if (/final\s*exam|register\s*final|\bfinal\b|экзамен/.test(label)) itemCat = "final";
+        else if (/endterm|рк\s*2|rk\s*2/.test(label)) itemCat = "rk2";
+        else if (/midterm|рк\s*1|rk\s*1/.test(label)) itemCat = "rk1";
+
+        const isGraded = rawGrade !== null;
+        const clampedScore = isGraded ? Math.round(Math.min(maxScore, Math.max(0, rawGrade)) * 100) / 100 : 0;
+
+        rawItems.push({
+          name: cleanName.slice(0, 72),
+          category: itemCat,
+          rawWeight: weightPct,
+          contribPct,
+          maxScore,
+          score: clampedScore,
+          locked: isGraded,
+          source: "moodle"
+        });
       }
     }
+
+    // Normalize extracted leaf item weights into course-level percentages summing to 100%
+    const items = normalizeMoodleItems(rawItems);
 
     return {
       breadcrumbText,
       courseTotal,
       rk1: rk1.val,
       rk2: rk2.val,
-      finalExam: finalExam.val
+      finalExam: finalExam.val,
+      items
     };
+  }
+
+  function normalizeMoodleItems(rawItems) {
+    if (!rawItems || rawItems.length === 0) return [];
+
+    // Filter out 0-weight non-graded bonus/empty placeholders if real weighted items exist
+    const hasPositiveWeights = rawItems.some((it) => it.rawWeight !== null && it.rawWeight > 0);
+    const filtered = hasPositiveWeights
+      ? rawItems.filter((it) => it.rawWeight === null || it.rawWeight > 0)
+      : rawItems;
+
+    // Group by category to check whether Moodle's column-weight is category-local (sums to ~100 inside RK1)
+    // vs course-global (sums to ~100 across the whole course)
+    const catWeights = { rk1: 0, rk2: 0, final: 0, general: 0 };
+    filtered.forEach((it) => {
+      if (it.rawWeight && it.rawWeight > 0) {
+        catWeights[it.category] = (catWeights[it.category] || 0) + it.rawWeight;
+      }
+    });
+
+    const totalRaw = Object.values(catWeights).reduce((a, b) => a + b, 0);
+    const isCategoryLocal = totalRaw > 130 && (catWeights.rk1 > 50 || catWeights.rk2 > 50 || catWeights.final > 50);
+    const aituCatScale = { rk1: 0.3, rk2: 0.3, final: 0.4, general: 0.3 };
+
+    const weighted = filtered.map((it, idx) => {
+      let w = it.rawWeight !== null && it.rawWeight > 0 ? it.rawWeight : null;
+      if (w !== null && isCategoryLocal) {
+        const catSum = catWeights[it.category] || 100;
+        const catShare = aituCatScale[it.category] || 0.3;
+        w = (w / catSum) * catShare * 100;
+      }
+      return {
+        id: `m_item_${idx}_${Date.now()}`,
+        name: it.name,
+        category: it.category,
+        weight: w !== null ? Math.round(w * 10) / 10 : Math.round((100 / filtered.length) * 10) / 10,
+        maxScore: it.maxScore || 100,
+        score: it.score || 0,
+        locked: Boolean(it.locked),
+        source: "moodle"
+      };
+    });
+
+    return weighted;
   }
 
   function delay(ms) {
@@ -242,7 +345,7 @@
             }
           } catch (_) {}
           // Graceful fallback: never fail sync if a single course returns 403/timeout
-          return { breadcrumbText: "", courseTotal: null, rk1: null, rk2: null, finalExam: null };
+          return { breadcrumbText: "", courseTotal: null, rk1: null, rk2: null, finalExam: null, items: [] };
         })
       );
 
@@ -260,7 +363,8 @@
         const hasRealRk1 = det.rk1 !== null;
         const hasRealRk2 = det.rk2 !== null;
         const hasRealFinal = det.finalExam !== null;
-        const isUngraded = exactMoodleTotal === null && !hasRealRk1 && !hasRealRk2 && !hasRealFinal;
+        const detailedItems = Array.isArray(det.items) ? det.items : [];
+        const isUngraded = exactMoodleTotal === null && !hasRealRk1 && !hasRealRk2 && !hasRealFinal && !detailedItems.some((i) => i.locked);
 
         const baseFallback = exactMoodleTotal !== null ? exactMoodleTotal : 0;
         const rk1 = hasRealRk1 ? det.rk1 : baseFallback;
@@ -279,6 +383,8 @@
           hasRealRk1,
           hasRealRk2,
           hasRealFinal,
+          gradingMode: detailedItems.length >= 2 ? "items" : "simple",
+          items: detailedItems,
           includeInGpa: !isUngraded,
           moodleOverviewGrade: exactMoodleTotal,
           syncedFromMoodle: true

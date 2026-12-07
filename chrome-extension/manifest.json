@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "AITU Grades — Moodle Auto-Sync",
-  "version": "1.1.0",
-  "description": "Автоматически подтягивает реальные предметы и оценки с lms.astanait.edu.kz в AITU GRADES без ошибок 403.",
+  "version": "1.2.0",
+  "description": "Автоматически подтягивает реальные предметы, задания, веса и оценки с lms.astanait.edu.kz в AITU GRADES.",
   "permissions": [
     "tabs",
     "storage"
