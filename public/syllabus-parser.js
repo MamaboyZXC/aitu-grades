@@ -36,7 +36,7 @@ window.AituSyllabusParser = (function () {
     language_soft: {
       label: "Языковой / Гуманитарный (Эссе + Презентация + Final)",
       items: [
-        { name: "Attendance & Participation", category: "rk1", weight: 10, maxScore: 100 },
+        { name: "Class Participation", category: "rk1", weight: 10, maxScore: 100 },
         { name: "Essay / Written Task", category: "rk1", weight: 10, maxScore: 100 },
         { name: "Midterm Test / Speaking", category: "rk1", weight: 10, maxScore: 100 },
         { name: "Group Presentation", category: "rk2", weight: 15, maxScore: 100 },
@@ -138,7 +138,7 @@ window.AituSyllabusParser = (function () {
     // Skip grading scale rows ("95-100%", "90–94%", "A- 3.67")
     if (/\b(95|90|85|80|75|70|65|60|55|50)\s*[-–—]\s*(100|94|89|84|79|74|69|64|59|54)\b/.test(l)) return true;
     if (/\b0\s*[-–—]\s*49\b/.test(l)) return true;
-    if (/\b(gpa|ects|letter grade|traditional|буквенн|кредит|plagiarism|плагиат|retake|пересдач|absence|пропуск|threshold|порог|minimum|не менее|must be at least|less than)\b/.test(l)) {
+    if (/\b(gpa|ects|letter grade|traditional|буквенн|кредит|plagiarism|плагиат|retake|пересдач|fx\s*exam|\bfx\b|attendance|посещаем|absence|пропуск|threshold|порог|minimum|не менее|must be at least|less than)\b/.test(l)) {
       return true;
     }
     // Skip grand total rows ("Total 100%", "Итого 100%")

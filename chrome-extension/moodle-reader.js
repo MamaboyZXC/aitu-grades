@@ -33,20 +33,112 @@
 
   function isFxOrRetakeItem(label) {
     const t = String(label || "").toLowerCase();
-    return /(?:^|[\s\-_(/])fx(?:$|[\s\-_)/0-9])|\bfx\s*exam\b|\bretake\b|\bre-?exam\b|пересдач|повторн\w*\s+экзам|доп\.?\s*экзам/i.test(t);
+    return /(?:^|[\s\-_(/])fx(?:$|[\s\-_)/0-9])|fx\s*exam|final\s*fx|\bretake\b|\bre-?exam\b|пересдач|повторн\w*\s+экзам|доп\.?\s*экзам/i.test(t);
+  }
+
+  function isAttendanceItem(label) {
+    const t = String(label || "").toLowerCase();
+    return /attendance|посещаем|қатысу/i.test(t);
   }
 
   function extractCleanItemText(cell) {
     if (!cell) return "";
-    // Clone cell and remove Moodle screen-reader / hidden spans that cause "AttendanceAttendance"
+    // Clone cell and remove Moodle screen-reader / hidden spans that cause "AttendanceAttendance" or "AssignmentMidterm"
     const clone = cell.cloneNode(true);
     clone.querySelectorAll(".sr-only, .accesshide, .visually-hidden, .icon, img").forEach((el) => el.remove());
     return clone.textContent.replace(/\s+/g, " ").trim();
   }
 
-  function detectSemester(courseName, breadcrumbText, hasOverviewGrade) {
-    const combined = `${breadcrumbText || ""} ${courseName || ""}`.toLowerCase();
+  /**
+   * Fetch exact course startdate timestamps using Moodle's same-origin AJAX service (if sesskey is present).
+   * Returns a map { [courseId]: { startdate, enddate, category } }.
+   */
+  async function fetchEnrolledCourseDatesMap() {
+    const map = {};
+    try {
+      // Extract sesskey from page HTML or logout link
+      let sesskey = null;
+      const skLink = document.querySelector('a[href*="sesskey="]');
+      if (skLink) {
+        const m = skLink.getAttribute("href").match(/sesskey=([a-zA-Z0-9]+)/);
+        if (m) sesskey = m[1];
+      }
+      if (!sesskey) {
+        const m = document.documentElement.innerHTML.match(/"sesskey"\s*:\s*"([a-zA-Z0-9]+)"/);
+        if (m) sesskey = m[1];
+      }
+      if (!sesskey) return map;
 
+      const res = await fetch(
+        `${location.origin}/lib/ajax/service.php?sesskey=${encodeURIComponent(sesskey)}&info=core_course_get_enrolled_courses_by_timeline_classification`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify([
+            {
+              index: 0,
+              methodname: "core_course_get_enrolled_courses_by_timeline_classification",
+              args: {
+                offset: 0,
+                limit: 100,
+                classification: "all",
+                sort: "fullname"
+              }
+            }
+          ])
+        }
+      );
+
+      if (!res.ok) return map;
+      const json = await res.json();
+      const courses = json && json[0] && json[0].data && Array.isArray(json[0].data.courses) ? json[0].data.courses : [];
+      for (const c of courses) {
+        if (c && c.id) {
+          map[String(c.id)] = {
+            startdate: Number(c.startdate) || 0,
+            enddate: Number(c.enddate) || 0,
+            category: c.coursecategory || ""
+          };
+        }
+      }
+    } catch (_) {}
+    return map;
+  }
+
+  /**
+   * Splits courses into 1, 2, 3 semesters by 12-week blocks from academic year start (Sept 1):
+   * - Weeks 0..11  (first 12 weeks)  -> 1 семестр
+   * - Weeks 12..23 (next 12 weeks)   -> 2 семестр
+   * - Weeks 24+    (next 12 weeks)   -> 3 семестр
+   */
+  function detectSemesterByDate(startDateSec, earliestStartSec) {
+    if (!startDateSec || startDateSec <= 0) return null;
+
+    const d = new Date(startDateSec * 1000);
+    const month = d.getUTCMonth() + 1; // 1..12
+    const year = d.getUTCFullYear();
+
+    // Academic year begins September 1 (or anchor to earliest course start if earlier)
+    const acadStartYear = month >= 8 ? year : year - 1;
+    const sep1Sec = Math.floor(Date.UTC(acadStartYear, 8, 1) / 1000);
+    const anchorSec = earliestStartSec && earliestStartSec > sep1Sec - 14 * 86400 && earliestStartSec < sep1Sec + 21 * 86400
+      ? Math.min(sep1Sec, earliestStartSec)
+      : sep1Sec;
+
+    const diffWeeks = (startDateSec - anchorSec) / (7 * 86400);
+    if (diffWeeks < 12) return "1";
+    if (diffWeeks < 24) return "2";
+    return "3";
+  }
+
+  function detectSemester(courseName, breadcrumbText, hasOverviewGrade, startDateSec, earliestStartSec) {
+    // 1. Primary: 12-week date blocks from real course startdate!
+    const byDate = detectSemesterByDate(startDateSec, earliestStartSec);
+    if (byDate) return byDate;
+
+    // 2. Explicit trimester / semester text in breadcrumbs or course name
+    const combined = `${breadcrumbText || ""} ${courseName || ""}`.toLowerCase();
     let m = combined.match(/(?:trimester|semester|триместр|семестр|term|trim|sem)[\s\-_#:]*([123])\b/);
     if (m) return m[1];
 
@@ -57,8 +149,7 @@
     if (/\b(winter|зима|зимний)\b/.test(combined)) return "2";
     if (/\b(spring|summer|весна|весенний|лето)\b/.test(combined)) return "3";
 
-    // Smart fallback when Moodle breadcrumbs don't specify a trimester number:
-    // Completed courses (already have official Course total) -> 1 семестр; in-progress ("-") -> 2 семестр
+    // 3. Fallback: completed courses -> 1, in-progress -> 2
     return hasOverviewGrade ? "1" : "2";
   }
 
@@ -138,6 +229,7 @@
     let rk1 = { val: null, prio: 0 };
     let rk2 = { val: null, prio: 0 };
     let finalExam = { val: null, prio: 0 };
+    let attendance = null;
 
     // Extract individual gradable items with weights, max scores, and locked status
     const rawItems = [];
@@ -153,6 +245,28 @@
 
       // Always ignore FX / Retake exams (only for students who failed Final)
       if (isFxOrRetakeItem(label)) continue;
+
+      // Capture Attendance separately — it does NOT count into the final grade!
+      if (isAttendanceItem(label) && !tr.classList.contains("category")) {
+        const gradeCell = tr.querySelector("td.column-grade");
+        const rangeCell = tr.querySelector("td.column-range");
+        const pctCell = tr.querySelector("td.column-percentage");
+        const scoreVal = gradeCell ? parseMoodleNumber(gradeCell.textContent) : null;
+        const maxVal = rangeCell ? parseRangeMax(rangeCell.textContent) || 100 : 100;
+        const pctVal = pctCell ? parseMoodleNumber(pctCell.textContent) : null;
+        const computedPct =
+          pctVal !== null
+            ? Math.round(pctVal * 10) / 10
+            : scoreVal !== null && maxVal > 0
+            ? Math.round((scoreVal / maxVal) * 1000) / 10
+            : null;
+        attendance = {
+          score: scoreVal,
+          maxScore: maxVal,
+          pct: computedPct
+        };
+        continue;
+      }
 
       const isCourseTotalRow =
         tr.classList.contains("courseitem") ||
@@ -221,10 +335,10 @@
         const weightPct = weightCell ? parseMoodleNumber(weightCell.textContent) : null;
         const contribPct = contribCell ? parseMoodleNumber(contribCell.textContent) : null;
 
-        // Clean Moodle item title (strip redundant prefix or duplicated word like "AttendanceAttendance")
+        // Clean Moodle item title (strip redundant prefix like "AssignmentMidterm" or "AttendanceAttendance")
         const cleanName =
           rawLabel
-            .replace(/^(assignment|quiz|forum|external tool)\s+/i, "")
+            .replace(/^(assignment|quiz|forum|external tool|attendance)(?=[A-ZА-ЯЁ\s])/i, "")
             .replace(/^(\S+)\1$/i, "$1")
             .trim() || rawLabel;
 
@@ -270,6 +384,7 @@
       rk1: rk1.val,
       rk2: rk2.val,
       finalExam: finalExam.val,
+      attendance,
       items
     };
   }
@@ -277,8 +392,8 @@
   function normalizeMoodleItems(rawItems) {
     if (!rawItems || rawItems.length === 0) return [];
 
-    // Filter out FX exams and explicitly 0-weight items
-    const nonFx = rawItems.filter((it) => !isFxOrRetakeItem(it.name));
+    // Filter out FX exams, Attendance, and explicitly 0-weight items
+    const nonFx = rawItems.filter((it) => !isFxOrRetakeItem(it.name) && !isAttendanceItem(it.name));
     const hasPositiveWeights = nonFx.some(
       (it) => (it.inferredCourseWeight && it.inferredCourseWeight > 0) || (it.rawWeight !== null && it.rawWeight > 0)
     );
@@ -398,6 +513,13 @@
 
     const semesters = { "1": [], "2": [], "3": [] };
 
+    // Fetch exact course start dates from Moodle AJAX to split cleanly into 12-week semesters
+    const courseDatesMap = await fetchEnrolledCourseDatesMap();
+    const validStartDates = Object.values(courseDatesMap)
+      .map((x) => x.startdate)
+      .filter((ts) => ts && ts > 0);
+    const earliestStartSec = validStartDates.length > 0 ? Math.min(...validStartDates) : null;
+
     // 2. Fetch course detail pages gently (2 at a time + 120ms pause) from same-origin to avoid WAF 403
     const BATCH_SIZE = 2;
     for (let i = 0; i < overviewCourses.length; i += BATCH_SIZE) {
@@ -416,12 +538,13 @@
             }
           } catch (_) {}
           // Graceful fallback: never fail sync if a single course returns 403/timeout
-          return { breadcrumbText: "", courseTotal: null, rk1: null, rk2: null, finalExam: null, items: [] };
+          return { breadcrumbText: "", courseTotal: null, rk1: null, rk2: null, finalExam: null, attendance: null, items: [] };
         })
       );
 
       batch.forEach((course, idx) => {
         const det = detailsList[idx];
+        const dateInfo = courseDatesMap[String(course.courseId)] || {};
 
         const exactMoodleTotal =
           course.overviewGrade !== null
@@ -430,7 +553,13 @@
             ? det.courseTotal
             : null;
 
-        const sem = detectSemester(course.name, det.breadcrumbText, exactMoodleTotal !== null);
+        const sem = detectSemester(
+          course.name,
+          `${dateInfo.category || ""} ${det.breadcrumbText || ""}`,
+          exactMoodleTotal !== null,
+          dateInfo.startdate || 0,
+          earliestStartSec
+        );
 
         const hasRealRk1 = det.rk1 !== null;
         const hasRealRk2 = det.rk2 !== null;
@@ -453,6 +582,7 @@
           name: course.name,
           code: `AITU-${course.courseId}`,
           credits: 5,
+          startDate: dateInfo.startdate || null,
           rk1,
           rk2,
           final: finalVal,
@@ -460,6 +590,7 @@
           hasRealRk2,
           hasRealFinal,
           isFinalized: isFinishedCourse,
+          attendance: det.attendance || null,
           gradingMode: !isFinishedCourse && detailedItems.length >= 2 ? "items" : "simple",
           items: detailedItems,
           includeInGpa: !isUngraded,

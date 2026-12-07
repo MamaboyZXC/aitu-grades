@@ -120,7 +120,10 @@ function calculateCourseGrade(rk1, rk2, finalExam) {
 }
 
 function calculateItemsGrade(items) {
-  const list = Array.isArray(items) ? items : [];
+  // Always exclude FX/retake and Attendance from grade calculation
+  const list = (Array.isArray(items) ? items : []).filter(
+    (it) => it && !isFxOrRetakeName(it.name) && !isAttendanceName(it.name)
+  );
   if (list.length === 0) {
     return {
       totalWeight: 0,
@@ -232,20 +235,44 @@ function isItemsMode(course) {
 
 function isFxOrRetakeName(name) {
   const t = String(name || "").toLowerCase();
-  return /(?:^|[\s\-_(/])fx(?:$|[\s\-_)/0-9])|\bfx\s*exam\b|\bretake\b|\bre-?exam\b|пересдач|повторн\w*\s+экзам|доп\.?\s*экзам/i.test(t);
+  return /(?:^|[\s\-_(/])fx(?:$|[\s\-_)/0-9])|fx\s*exam|final\s*fx|\bretake\b|\bre-?exam\b|пересдач|повторн\w*\s+экзам|доп\.?\s*экзам/i.test(t);
+}
+
+function isAttendanceName(name) {
+  const t = String(name || "").toLowerCase();
+  return /attendance|посещаем|қатысу/i.test(t);
 }
 
 function normalizeCourseData(course) {
   if (!course) return course;
   if (!Array.isArray(course.items)) course.items = [];
 
-  // Always strip FX / Retake exams and fix duplicated Moodle labels ("AttendanceAttendance")
-  course.items = course.items
-    .filter((it) => it && !isFxOrRetakeName(it.name))
-    .map((it) => ({
-      ...it,
-      name: String(it.name || "").replace(/^(\S+)\1$/i, "$1").trim()
-    }));
+  // Move any Attendance item out of grade items into course.attendance (does NOT affect grade!)
+  const cleanedItems = [];
+  for (const it of course.items) {
+    if (!it || isFxOrRetakeName(it.name)) continue;
+
+    const cleanName = String(it.name || "")
+      .replace(/^(assignment|quiz|forum|external tool|attendance)(?=[A-ZА-ЯЁ\s])/i, "")
+      .replace(/^(\S+)\1$/i, "$1")
+      .trim() || it.name;
+
+    if (isAttendanceName(it.name) || isAttendanceName(cleanName)) {
+      if (!course.attendance) {
+        const max = parseFloat(it.maxScore) || 100;
+        const sc = parseFloat(it.score);
+        course.attendance = {
+          score: Number.isNaN(sc) ? null : sc,
+          maxScore: max,
+          pct: !Number.isNaN(sc) && max > 0 ? Math.round((sc / max) * 1000) / 10 : null
+        };
+      }
+      continue;
+    }
+
+    cleanedItems.push({ ...it, name: cleanName });
+  }
+  course.items = cleanedItems;
 
   const hasOverview = course.moodleOverviewGrade !== undefined && course.moodleOverviewGrade !== null;
 
@@ -1042,6 +1069,29 @@ function renderActiveCourse() {
 
   const moveSel = document.getElementById("move-course-semester-select");
   if (moveSel) moveSel.value = state.activeSemester;
+
+  const attPill = document.getElementById("attendance-info-pill");
+  const attVal = document.getElementById("attendance-info-value");
+  if (attPill && attVal) {
+    if (course.attendance && (course.attendance.maxScore || course.attendance.score !== null)) {
+      attPill.classList.remove("hidden");
+      const maxAtt = course.attendance.maxScore || 100;
+      const scAtt = course.attendance.score;
+      const pctAtt = course.attendance.pct;
+      if (scAtt !== null && scAtt !== undefined) {
+        attVal.textContent = `${scAtt} / ${maxAtt}${pctAtt !== null ? ` (${pctAtt}%)` : ""}`;
+        attPill.className =
+          pctAtt !== null && pctAtt < 70
+            ? "px-3 py-1 rounded-full badge-pink text-xs font-medium"
+            : "px-3 py-1 rounded-full badge-purple text-xs font-medium";
+      } else {
+        attVal.textContent = `макс. ${maxAtt}`;
+        attPill.className = "px-3 py-1 rounded-full badge-purple text-xs font-medium";
+      }
+    } else {
+      attPill.classList.add("hidden");
+    }
+  }
 
   const ovPill = document.getElementById("moodle-overview-pill");
   const ovVal = document.getElementById("moodle-overview-value");

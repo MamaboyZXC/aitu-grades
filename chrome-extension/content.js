@@ -4,7 +4,7 @@
  */
 
 (function () {
-  const EXT_VERSION = "1.2.2";
+  const EXT_VERSION = "1.2.3";
 
   document.documentElement.dataset.aituExtVersion = EXT_VERSION;
   window.postMessage({ type: "AITU_EXT_READY", version: EXT_VERSION }, "*");
