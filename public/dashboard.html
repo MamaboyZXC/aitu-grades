@@ -459,17 +459,21 @@
     Astana IT University • AITU GRADES
   </footer>
 
-  <!-- MODAL: Syllabus Parser (PDF / DOCX / Text / Presets) -->
+  <!-- MODAL: Syllabus Parser (Sticky header with always-visible Close button) -->
   <div id="syllabus-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/45 backdrop-blur-xs flex">
-    <div class="card-elevated w-full max-w-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+    <div class="card-elevated w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
 
-      <div class="flex items-center justify-between pb-3 border-b border-[#F4F4F5]">
+      <!-- Sticky Header (never scrolls out of view) -->
+      <div class="shrink-0 flex items-center justify-between px-6 py-4 bg-white border-b border-[#E4E4E7]">
         <div>
           <h3 class="text-base font-semibold text-[#020617]">Авторазбор силлабуса</h3>
           <p class="text-xs text-[#52525C] mt-0.5">Загрузите PDF / Word (.docx) или вставьте таблицу оценивания — ползунки создадутся автоматически</p>
         </div>
-        <button id="close-syllabus-modal" class="btn-ghost px-2 py-1 text-xs">✕</button>
+        <button id="close-syllabus-modal" class="btn-secondary px-2.5 py-1.5 text-xs shrink-0" title="Закрыть окно">✕ Закрыть</button>
       </div>
+
+      <!-- Scrollable Body -->
+      <div class="flex-1 overflow-y-auto p-6 space-y-5">
 
       <!-- File Dropzone -->
       <label id="syllabus-dropzone" class="flex flex-col items-center justify-center p-5 rounded-2xl border-2 border-dashed border-[#E4E4E7] hover:border-[#2C7FFF] bg-[#F4F4F5]/60 cursor-pointer transition text-center space-y-1.5">
@@ -526,20 +530,25 @@
         </div>
       </div>
 
+      </div>
     </div>
   </div>
 
-  <!-- MODAL: Chrome Extension Setup & Fallback Sync -->
+  <!-- MODAL: Chrome Extension Setup & Fallback Sync (Sticky Header) -->
   <div id="moodle-sync-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/45 backdrop-blur-xs flex">
-    <div class="card-elevated w-full max-w-xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+    <div class="card-elevated w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
 
-      <div class="flex items-center justify-between pb-3 border-b border-[#F4F4F5]">
+      <!-- Sticky Header -->
+      <div class="shrink-0 flex items-center justify-between px-6 py-4 bg-white border-b border-[#E4E4E7]">
         <div>
           <h3 class="text-base font-semibold text-[#020617]">Автосинхронизация с Moodle AITU</h3>
           <p class="text-xs text-[#52525C] mt-0.5 font-mono-num">lms.astanait.edu.kz/grade/report/overview/index.php</p>
         </div>
-        <button id="close-moodle-sync-modal" class="btn-ghost px-2 py-1 text-xs">✕</button>
+        <button id="close-moodle-sync-modal" class="btn-secondary px-2.5 py-1.5 text-xs shrink-0" title="Закрыть окно">✕ Закрыть</button>
       </div>
+
+      <!-- Scrollable Body -->
+      <div class="flex-1 overflow-y-auto p-6 space-y-5">
 
       <!-- Sync Method Tabs -->
       <div class="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F4F4F5] border border-[#E4E4E7]">
@@ -597,17 +606,18 @@
         </div>
       </div>
 
+      </div>
     </div>
   </div>
 
-  <!-- MODAL: Add Course -->
+  <!-- MODAL: Add Course (Sticky Header) -->
   <div id="add-course-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-[#020617]/40 backdrop-blur-xs flex">
-    <div class="card-elevated w-full max-w-md p-6 space-y-4">
-      <div class="flex items-center justify-between pb-3 border-b border-[#F4F4F5]">
+    <div class="card-elevated w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="shrink-0 flex items-center justify-between px-6 py-4 bg-white border-b border-[#E4E4E7]">
         <h3 class="text-base font-semibold text-[#020617]">Добавить дисциплину</h3>
-        <button id="close-add-course-modal" class="btn-ghost px-2 py-1 text-xs">✕</button>
+        <button id="close-add-course-modal" class="btn-secondary px-2.5 py-1.5 text-xs shrink-0" title="Закрыть окно">✕ Закрыть</button>
       </div>
-      <div class="space-y-3">
+      <div class="flex-1 overflow-y-auto p-6 space-y-3">
         <div>
           <label class="block text-xs font-medium text-[#52525C] mb-1">Семестр</label>
           <select id="new-course-semester" class="academic-input w-full px-3 py-2 text-sm">

@@ -230,32 +230,47 @@ function isItemsMode(course) {
   return Array.isArray(course.items) && course.items.length > 0;
 }
 
+function isFxOrRetakeName(name) {
+  const t = String(name || "").toLowerCase();
+  return /(?:^|[\s\-_(/])fx(?:$|[\s\-_)/0-9])|\bfx\s*exam\b|\bretake\b|\bre-?exam\b|пересдач|повторн\w*\s+экзам|доп\.?\s*экзам/i.test(t);
+}
+
 function normalizeCourseData(course) {
   if (!course) return course;
   if (!Array.isArray(course.items)) course.items = [];
+
+  // Always strip FX / Retake exams and fix duplicated Moodle labels ("AttendanceAttendance")
+  course.items = course.items
+    .filter((it) => it && !isFxOrRetakeName(it.name))
+    .map((it) => ({
+      ...it,
+      name: String(it.name || "").replace(/^(\S+)\1$/i, "$1").trim()
+    }));
+
+  const hasOverview = course.moodleOverviewGrade !== undefined && course.moodleOverviewGrade !== null;
+
   if (!course.gradingMode) {
-    course.gradingMode = course.items.length >= 2 ? "items" : "simple";
+    course.gradingMode = !hasOverview && course.items.length >= 2 ? "items" : "simple";
   }
 
   if (!course.syncedFromMoodle) return course;
-
-  const hasOverview = course.moodleOverviewGrade !== undefined && course.moodleOverviewGrade !== null;
   if (!hasOverview) return course;
 
   const ov = Math.round(Number(course.moodleOverviewGrade) * 10) / 10;
   const hasDetailFlags = Boolean(course.hasRealRk1 || course.hasRealRk2 || course.hasRealFinal);
   const sim = calculateCourseGrade(course.rk1, course.rk2, course.final);
 
-  const looksCorrupted =
-    !course.userModified &&
-    (!hasDetailFlags || (ov >= 50 && Math.abs(sim.totalScore - ov) > 12));
-
-  if (looksCorrupted) {
-    course.rk1 = ov;
-    course.rk2 = ov;
-    course.final = ov;
-    if (course.items.length === 0) {
-      course.isFinalized = true;
+  // If course already has an official Moodle overview grade (completed course),
+  // keep it accurate and finalized unless user explicitly customized it
+  if (!course.userModified) {
+    course.isFinalized = true;
+    if (!hasDetailFlags || (ov >= 50 && Math.abs(sim.totalScore - ov) > 8)) {
+      course.rk1 = ov;
+      course.rk2 = ov;
+      course.final = ov;
+    }
+    if (course.gradingMode === "items" && course.items.every((i) => i.source === "moodle")) {
+      course.gradingMode = "simple";
     }
   } else if (course.hasRealRk1 && course.hasRealRk2 && course.hasRealFinal) {
     course.isFinalized = true;
@@ -284,25 +299,29 @@ function getCourseLocks(course) {
  * Unified source of truth for course score, letter, and GPA across sidebar, summary card, and CGPA.
  */
 function getEffectiveCourseGrade(course) {
+  const hasOverview = course.moodleOverviewGrade !== undefined && course.moodleOverviewGrade !== null;
+
+  // Official Moodle Course total ALWAYS wins for synced courses that haven't been manually edited
+  if (hasOverview && !course.userModified) {
+    const ovScore = Math.round(Number(course.moodleOverviewGrade) * 10) / 10;
+    const scale = lookupScaleByScore(ovScore);
+    const details =
+      isItemsMode(course) && course.items.length > 0
+        ? calculateItemsGrade(course.items)
+        : calculateCourseGrade(course.rk1, course.rk2, course.final);
+    return {
+      score: ovScore,
+      letter: scale.letter,
+      gpa: scale.gpa,
+      badge: scale.badge,
+      title: scale.title,
+      source: "moodle",
+      details
+    };
+  }
+
   if (isItemsMode(course) && course.items.length > 0) {
     const itRes = calculateItemsGrade(course.items);
-    const hasOverview = course.moodleOverviewGrade !== undefined && course.moodleOverviewGrade !== null;
-    const allLocked = course.items.every((i) => i.locked);
-
-    if (hasOverview && !course.userModified && allLocked && Math.abs(itRes.totalScore - course.moodleOverviewGrade) > 5) {
-      const ovScore = Math.round(Number(course.moodleOverviewGrade) * 10) / 10;
-      const scale = lookupScaleByScore(ovScore);
-      return {
-        score: ovScore,
-        letter: scale.letter,
-        gpa: scale.gpa,
-        badge: scale.badge,
-        title: scale.title,
-        source: "moodle",
-        details: itRes
-      };
-    }
-
     return {
       score: itRes.totalScore,
       letter: itRes.letter,
@@ -315,23 +334,6 @@ function getEffectiveCourseGrade(course) {
   }
 
   const sim = calculateCourseGrade(course.rk1, course.rk2, course.final);
-  const hasOverview = course.moodleOverviewGrade !== undefined && course.moodleOverviewGrade !== null;
-  const hasAllMoodleParts = Boolean(course.hasRealRk1 && course.hasRealRk2 && course.hasRealFinal);
-
-  if (hasOverview && !course.userModified && !hasAllMoodleParts) {
-    const ovScore = Math.round(Number(course.moodleOverviewGrade) * 10) / 10;
-    const scale = lookupScaleByScore(ovScore);
-    return {
-      score: ovScore,
-      letter: scale.letter,
-      gpa: scale.gpa,
-      badge: scale.badge,
-      title: scale.title,
-      source: "moodle",
-      details: sim
-    };
-  }
-
   return {
     score: sim.totalScore,
     letter: sim.letter,
@@ -1966,6 +1968,22 @@ function setupEvents() {
     document.getElementById("new-course-code").value = "";
     document.getElementById("add-course-modal")?.classList.add("hidden");
     renderAll();
+  });
+
+  // Close modals on Escape key or backdrop click
+  ["syllabus-modal", "moodle-sync-modal", "add-course-modal"].forEach((modalId) => {
+    const overlay = document.getElementById(modalId);
+    overlay?.addEventListener("click", (e) => {
+      if (e.target === overlay) overlay.classList.add("hidden");
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      ["syllabus-modal", "moodle-sync-modal", "add-course-modal"].forEach((modalId) => {
+        document.getElementById(modalId)?.classList.add("hidden");
+      });
+    }
   });
 
   // Clear current semester

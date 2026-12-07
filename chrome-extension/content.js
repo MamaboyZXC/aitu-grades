@@ -1,10 +1,10 @@
 /**
  * AITU Grades Auto-Sync — App Page Bridge (runs on localhost:8000 and *.azurestaticapps.net)
- * Connects dashboard.js with background.js and chrome.storage.local.
+ * Connects dashboard.js with background.js and chrome.storage.local (including live storage.onChanged).
  */
 
 (function () {
-  const EXT_VERSION = "1.2.0";
+  const EXT_VERSION = "1.2.2";
 
   document.documentElement.dataset.aituExtVersion = EXT_VERSION;
   window.postMessage({ type: "AITU_EXT_READY", version: EXT_VERSION }, "*");
@@ -14,6 +14,15 @@
     if (!msg || !msg.type) return;
     if (msg.type === "AITU_SYNC_PROGRESS" || msg.type === "AITU_SYNC_RESULT") {
       window.postMessage(msg, "*");
+    }
+  });
+
+  // Live update: whenever Moodle finishes syncing in another tab and writes to storage, update immediately
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local" || !changes.aitu_synced_grades) return;
+    const next = changes.aitu_synced_grades.newValue;
+    if (next && next.ok) {
+      window.postMessage({ type: "AITU_SYNC_RESULT", ...next }, "*");
     }
   });
 

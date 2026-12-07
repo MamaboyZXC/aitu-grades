@@ -1,7 +1,7 @@
 /**
- * AITU Grades Auto-Sync — Background Service Worker (MV3, v1.1.0)
+ * AITU Grades Auto-Sync — Background Service Worker (MV3, v1.2.1)
  * Orchestrates same-origin Moodle grade reading via moodle-reader.js inside a real
- * lms.astanait.edu.kz tab (eliminates HTTP 403 caused by chrome-extension:// Origin headers).
+ * lms.astanait.edu.kz tab, with programmatic scripting fallback and automatic post-login sync.
  */
 
 const MOODLE_OVERVIEW_URL = "https://lms.astanait.edu.kz/grade/report/overview/index.php";
@@ -41,25 +41,38 @@ function waitForTabComplete(tabId, timeoutMs = 20000) {
   });
 }
 
-function sendScrapeToTab(tabId) {
-  return new Promise((resolve) => {
-    chrome.tabs.sendMessage(tabId, { type: "SCRAPE_MOODLE_NOW" }, (response) => {
-      if (chrome.runtime.lastError) {
-        resolve(null);
-      } else {
-        resolve(response || null);
-      }
+async function sendScrapeToTab(tabId) {
+  const sendOnce = () =>
+    new Promise((resolve) => {
+      chrome.tabs.sendMessage(tabId, { type: "SCRAPE_MOODLE_NOW" }, (response) => {
+        if (chrome.runtime.lastError) resolve(null);
+        else resolve(response || null);
+      });
     });
-  });
+
+  let res = await sendOnce();
+  if (res) return res;
+
+  // Fallback: inject moodle-reader.js programmatically (handles tabs opened before extension reload)
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["moodle-reader.js"]
+    });
+    await new Promise((r) => setTimeout(r, 150));
+    res = await sendOnce();
+  } catch (_) {}
+
+  return res;
 }
 
 async function performSameOriginSync() {
   await broadcastToAppTabs({
     type: "AITU_SYNC_PROGRESS",
-    message: "Открываем lms.astanait.edu.kz в фоновой вкладке..."
+    message: "Подключаемся к lms.astanait.edu.kz..."
   });
 
-  // 1. Reuse an already-open lms.astanait.edu.kz tab if available
+  // 1. Reuse an already-open logged-in lms.astanait.edu.kz tab if available
   const existingTabs = await chrome.tabs.query({ url: "https://lms.astanait.edu.kz/*" });
   for (const tab of existingTabs) {
     if (tab.id && tab.url && !tab.url.includes("/login/")) {
@@ -77,10 +90,11 @@ async function performSameOriginSync() {
     const loadedTab = await waitForTabComplete(tempTab.id, 22000);
     const finalUrl = (loadedTab && loadedTab.url) || "";
 
-    // If Moodle requires login or user verification, focus the tab so the user can log in themselves
+    // If Moodle requires login, mark sync pending & focus the tab so after login it auto-syncs
     if (finalUrl.includes("/login/") || finalUrl.includes("login.microsoftonline.com")) {
+      await chrome.storage.local.set({ aitu_sync_pending: true });
       await chrome.tabs.update(tempTab.id, { active: true });
-      tempTab = null; // keep tab open for user login
+      tempTab = null;
       return {
         ok: false,
         code: "MOODLE_LOGIN_REQUIRED",
@@ -88,19 +102,17 @@ async function performSameOriginSync() {
       };
     }
 
-    // Small settle delay so moodle-reader.js is ready
     await new Promise((r) => setTimeout(r, 350));
-
     const res = await sendScrapeToTab(tempTab.id);
 
-    // If the page showed a challenge/403 screen where moodle-reader didn't find the table, focus it for user
     if (!res || (!res.ok && res.code === "NO_COURSES")) {
+      await chrome.storage.local.set({ aitu_sync_pending: true });
       await chrome.tabs.update(tempTab.id, { active: true });
       tempTab = null;
       return {
         ok: false,
         code: "MOODLE_LOGIN_REQUIRED",
-        error: "Откройте вкладку lms.astanait.edu.kz (возможно, требуется вход или проверка браузера) — после загрузки таблицы оценки синхронизируются автоматически."
+        error: "Откройте вкладку lms.astanait.edu.kz (возможно, требуется вход в Moodle) — после загрузки таблицы оценки подтянутся автоматически."
       };
     }
 

@@ -5,6 +5,9 @@
  */
 
 (function () {
+  if (window.__AITU_MOODLE_READER_LOADED__) return;
+  window.__AITU_MOODLE_READER_LOADED__ = true;
+
   const OVERVIEW_PATH = "/grade/report/overview/index.php";
 
   function parseMoodleNumber(raw) {
@@ -28,7 +31,20 @@
     return parseFloat(nums[nums.length - 1]);
   }
 
-  function detectSemester(courseName, breadcrumbText) {
+  function isFxOrRetakeItem(label) {
+    const t = String(label || "").toLowerCase();
+    return /(?:^|[\s\-_(/])fx(?:$|[\s\-_)/0-9])|\bfx\s*exam\b|\bretake\b|\bre-?exam\b|пересдач|повторн\w*\s+экзам|доп\.?\s*экзам/i.test(t);
+  }
+
+  function extractCleanItemText(cell) {
+    if (!cell) return "";
+    // Clone cell and remove Moodle screen-reader / hidden spans that cause "AttendanceAttendance"
+    const clone = cell.cloneNode(true);
+    clone.querySelectorAll(".sr-only, .accesshide, .visually-hidden, .icon, img").forEach((el) => el.remove());
+    return clone.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  function detectSemester(courseName, breadcrumbText, hasOverviewGrade) {
     const combined = `${breadcrumbText || ""} ${courseName || ""}`.toLowerCase();
 
     let m = combined.match(/(?:trimester|semester|триместр|семестр|term|trim|sem)[\s\-_#:]*([123])\b/);
@@ -41,7 +57,9 @@
     if (/\b(winter|зима|зимний)\b/.test(combined)) return "2";
     if (/\b(spring|summer|весна|весенний|лето)\b/.test(combined)) return "3";
 
-    return "1";
+    // Smart fallback when Moodle breadcrumbs don't specify a trimester number:
+    // Completed courses (already have official Course total) -> 1 семестр; in-progress ("-") -> 2 семестр
+    return hasOverviewGrade ? "1" : "2";
   }
 
   function extractRowGradePercent(tr) {
@@ -70,18 +88,24 @@
   }
 
   function parseOverviewDocument(doc) {
-    const table = doc.querySelector("#overview-grade") || doc.querySelector("table.generaltable");
+    const table =
+      doc.querySelector("#overview-grade") ||
+      doc.querySelector("table.overview-grade") ||
+      doc.querySelector("table.generaltable");
     if (!table) return [];
 
     const rows = Array.from(table.querySelectorAll("tbody tr"));
     const courses = [];
 
     for (const row of rows) {
-      const link = row.querySelector('a[href*="grade/report/user/index.php"], a[href*="course/view.php"]');
+      // Moodle 4.x overview links often use /course/user.php?mode=grade&id=XXXX
+      const link = row.querySelector(
+        'a[href*="course/user.php"], a[href*="grade/report/user/index.php"], a[href*="course/view.php"], th.c0 a, td.c0 a, a'
+      );
       if (!link) continue;
 
       const name = link.textContent.replace(/\s+/g, " ").trim();
-      if (!name) continue;
+      if (!name || name.length < 2) continue;
 
       const rawHref = link.getAttribute("href") || "";
       const idMatch = rawHref.match(/[?&]id=(\d+)/);
@@ -91,11 +115,12 @@
       const gradeCell = row.querySelector("td.c1") || (linkCell ? linkCell.nextElementSibling : null);
       const overviewGrade = gradeCell ? parseMoodleNumber(gradeCell.textContent) : null;
 
-      const detailUrl = rawHref.startsWith("http")
+      // Always open Moodle's standard User Grade Report for that courseId
+      const detailUrl = idMatch
+        ? `${location.origin}/grade/report/user/index.php?id=${courseId}`
+        : rawHref.startsWith("http")
         ? rawHref
-        : rawHref.startsWith("/")
-        ? `${location.origin}${rawHref}`
-        : `${location.origin}/grade/report/user/index.php?id=${courseId}`;
+        : `${location.origin}${rawHref.startsWith("/") ? "" : "/"}${rawHref}`;
 
       courses.push({ courseId, name, overviewGrade, detailUrl });
     }
@@ -122,9 +147,12 @@
       const nameCell = tr.querySelector("th.column-itemname, td.column-itemname, th");
       if (!nameCell) continue;
 
-      const rawLabel = nameCell.textContent.replace(/\s+/g, " ").trim();
+      const rawLabel = extractCleanItemText(nameCell);
       const label = rawLabel.toLowerCase();
       if (!label) continue;
+
+      // Always ignore FX / Retake exams (only for students who failed Final)
+      if (isFxOrRetakeItem(label)) continue;
 
       const isCourseTotalRow =
         tr.classList.contains("courseitem") ||
@@ -193,10 +221,12 @@
         const weightPct = weightCell ? parseMoodleNumber(weightCell.textContent) : null;
         const contribPct = contribCell ? parseMoodleNumber(contribCell.textContent) : null;
 
-        // Clean Moodle item title (strip redundant "Assignment" icon labels)
-        const cleanName = rawLabel
-          .replace(/^(assignment|quiz|forum|external tool|attendance)\s+/i, "")
-          .trim() || rawLabel;
+        // Clean Moodle item title (strip redundant prefix or duplicated word like "AttendanceAttendance")
+        const cleanName =
+          rawLabel
+            .replace(/^(assignment|quiz|forum|external tool)\s+/i, "")
+            .replace(/^(\S+)\1$/i, "$1")
+            .trim() || rawLabel;
 
         // Infer item category
         let itemCat = currentCategory;
@@ -207,10 +237,21 @@
         const isGraded = rawGrade !== null;
         const clampedScore = isGraded ? Math.round(Math.min(maxScore, Math.max(0, rawGrade)) * 100) / 100 : 0;
 
+        // Recover exact course-level weight from Moodle's Contribution column when available
+        let inferredCourseWeight = null;
+        if (isGraded && contribPct !== null && contribPct > 0 && clampedScore > 0 && maxScore > 0) {
+          const ratio = clampedScore / maxScore;
+          if (ratio > 0.05) {
+            const w = contribPct / ratio;
+            if (w > 0 && w <= 100) inferredCourseWeight = Math.round(w * 10) / 10;
+          }
+        }
+
         rawItems.push({
           name: cleanName.slice(0, 72),
           category: itemCat,
           rawWeight: weightPct,
+          inferredCourseWeight,
           contribPct,
           maxScore,
           score: clampedScore,
@@ -236,45 +277,75 @@
   function normalizeMoodleItems(rawItems) {
     if (!rawItems || rawItems.length === 0) return [];
 
-    // Filter out 0-weight non-graded bonus/empty placeholders if real weighted items exist
-    const hasPositiveWeights = rawItems.some((it) => it.rawWeight !== null && it.rawWeight > 0);
+    // Filter out FX exams and explicitly 0-weight items
+    const nonFx = rawItems.filter((it) => !isFxOrRetakeItem(it.name));
+    const hasPositiveWeights = nonFx.some(
+      (it) => (it.inferredCourseWeight && it.inferredCourseWeight > 0) || (it.rawWeight !== null && it.rawWeight > 0)
+    );
     const filtered = hasPositiveWeights
-      ? rawItems.filter((it) => it.rawWeight === null || it.rawWeight > 0)
-      : rawItems;
+      ? nonFx.filter((it) => it.inferredCourseWeight > 0 || it.rawWeight === null || it.rawWeight > 0)
+      : nonFx;
 
-    // Group by category to check whether Moodle's column-weight is category-local (sums to ~100 inside RK1)
-    // vs course-global (sums to ~100 across the whole course)
-    const catWeights = { rk1: 0, rk2: 0, final: 0, general: 0 };
+    if (filtered.length === 0) return [];
+
+    // Check if categories (rk1 / rk2 / final) exist so we preserve AITU 30 / 30 / 40 balance
+    const hasFinal = filtered.some((it) => it.category === "final");
+    const hasRk1 = filtered.some((it) => it.category === "rk1");
+    const hasRk2 = filtered.some((it) => it.category === "rk2");
+
+    const catBuckets = { rk1: [], rk2: [], final: [], general: [] };
     filtered.forEach((it) => {
-      if (it.rawWeight && it.rawWeight > 0) {
-        catWeights[it.category] = (catWeights[it.category] || 0) + it.rawWeight;
-      }
+      (catBuckets[it.category] || catBuckets.general).push(it);
     });
 
-    const totalRaw = Object.values(catWeights).reduce((a, b) => a + b, 0);
-    const isCategoryLocal = totalRaw > 130 && (catWeights.rk1 > 50 || catWeights.rk2 > 50 || catWeights.final > 50);
-    const aituCatScale = { rk1: 0.3, rk2: 0.3, final: 0.4, general: 0.3 };
-
-    const weighted = filtered.map((it, idx) => {
-      let w = it.rawWeight !== null && it.rawWeight > 0 ? it.rawWeight : null;
-      if (w !== null && isCategoryLocal) {
-        const catSum = catWeights[it.category] || 100;
-        const catShare = aituCatScale[it.category] || 0.3;
-        w = (w / catSum) * catShare * 100;
+    const catTargets = {};
+    if (hasFinal && (hasRk1 || hasRk2 || catBuckets.general.length > 0)) {
+      catTargets.final = 40;
+      const nonFinalCats = ["rk1", "rk2", "general"].filter((c) => catBuckets[c].length > 0);
+      if (hasRk1 && hasRk2 && catBuckets.general.length === 0) {
+        catTargets.rk1 = 30;
+        catTargets.rk2 = 30;
+      } else {
+        const share = 60 / nonFinalCats.length;
+        nonFinalCats.forEach((c) => (catTargets[c] = share));
       }
-      return {
-        id: `m_item_${idx}_${Date.now()}`,
-        name: it.name,
-        category: it.category,
-        weight: w !== null ? Math.round(w * 10) / 10 : Math.round((100 / filtered.length) * 10) / 10,
-        maxScore: it.maxScore || 100,
-        score: it.score || 0,
-        locked: Boolean(it.locked),
-        source: "moodle"
-      };
-    });
+    } else {
+      const activeCats = Object.keys(catBuckets).filter((c) => catBuckets[c].length > 0);
+      const share = 100 / activeCats.length;
+      activeCats.forEach((c) => (catTargets[c] = share));
+    }
 
-    return weighted;
+    const result = [];
+    let idx = 0;
+
+    for (const [cat, bucket] of Object.entries(catBuckets)) {
+      if (bucket.length === 0) continue;
+      const targetCatWeight = catTargets[cat] || 0;
+
+      // Use inferredCourseWeight or rawWeight proportions within this category
+      const rawWeights = bucket.map((it) => {
+        if (it.inferredCourseWeight && it.inferredCourseWeight > 0) return it.inferredCourseWeight;
+        if (it.rawWeight !== null && it.rawWeight > 0) return it.rawWeight;
+        return 1;
+      });
+      const sumCat = rawWeights.reduce((a, b) => a + b, 0) || bucket.length;
+
+      bucket.forEach((it, bIdx) => {
+        const w = Math.round(((rawWeights[bIdx] / sumCat) * targetCatWeight) * 10) / 10;
+        result.push({
+          id: `m_item_${idx++}_${Date.now()}`,
+          name: it.name,
+          category: it.category,
+          weight: w,
+          maxScore: it.maxScore || 100,
+          score: it.score || 0,
+          locked: Boolean(it.locked),
+          source: "moodle"
+        });
+      });
+    }
+
+    return result;
   }
 
   function delay(ms) {
@@ -351,7 +422,6 @@
 
       batch.forEach((course, idx) => {
         const det = detailsList[idx];
-        const sem = detectSemester(course.name, det.breadcrumbText);
 
         const exactMoodleTotal =
           course.overviewGrade !== null
@@ -360,11 +430,17 @@
             ? det.courseTotal
             : null;
 
+        const sem = detectSemester(course.name, det.breadcrumbText, exactMoodleTotal !== null);
+
         const hasRealRk1 = det.rk1 !== null;
         const hasRealRk2 = det.rk2 !== null;
         const hasRealFinal = det.finalExam !== null;
         const detailedItems = Array.isArray(det.items) ? det.items : [];
         const isUngraded = exactMoodleTotal === null && !hasRealRk1 && !hasRealRk2 && !hasRealFinal && !detailedItems.some((i) => i.locked);
+
+        // Finished courses (already have official Moodle Course total) default to clean finalized 60/40 display;
+        // In-progress courses ("-" in overview) default to flexible per-assignment sliders!
+        const isFinishedCourse = exactMoodleTotal !== null;
 
         const baseFallback = exactMoodleTotal !== null ? exactMoodleTotal : 0;
         const rk1 = hasRealRk1 ? det.rk1 : baseFallback;
@@ -383,7 +459,8 @@
           hasRealRk1,
           hasRealRk2,
           hasRealFinal,
-          gradingMode: detailedItems.length >= 2 ? "items" : "simple",
+          isFinalized: isFinishedCourse,
+          gradingMode: !isFinishedCourse && detailedItems.length >= 2 ? "items" : "simple",
           items: detailedItems,
           includeInGpa: !isUngraded,
           moodleOverviewGrade: exactMoodleTotal,
@@ -421,12 +498,31 @@
     return true;
   });
 
-  // Auto-sync silently whenever the user opens grade/report/overview/index.php in Chrome!
-  if (location.pathname.includes(OVERVIEW_PATH)) {
-    scrapeGradesFromSameOrigin(null).then((res) => {
-      if (res && res.ok) {
-        chrome.runtime.sendMessage({ type: "MOODLE_AUTO_CACHED", payload: res });
-      }
+  // Auto-sync silently whenever user opens overview/index.php OR finishes logging in after a pending sync
+  function showMiniToast(text) {
+    try {
+      const el = document.createElement("div");
+      el.style.cssText =
+        "position:fixed;bottom:20px;right:20px;z-index:999999;background:#020617;color:#fff;padding:10px 14px;border-radius:12px;font:600 12px/1.4 -apple-system,Inter,sans-serif;box-shadow:0 8px 24px rgba(2,6,23,.28)";
+      el.textContent = text;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    } catch (_) {}
+  }
+
+  if (!location.pathname.includes("/login/")) {
+    chrome.storage.local.get("aitu_sync_pending", (data) => {
+      const shouldAutoRun =
+        location.pathname.includes(OVERVIEW_PATH) || Boolean(data && data.aitu_sync_pending);
+      if (!shouldAutoRun) return;
+
+      chrome.storage.local.remove("aitu_sync_pending");
+      scrapeGradesFromSameOrigin(null).then((res) => {
+        if (res && res.ok) {
+          chrome.runtime.sendMessage({ type: "MOODLE_AUTO_CACHED", payload: res });
+          showMiniToast(`AITU GRADES: загружено ${res.totalCourses} предметов ✓`);
+        }
+      });
     });
   }
 })();
